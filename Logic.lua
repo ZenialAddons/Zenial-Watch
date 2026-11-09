@@ -1,0 +1,102 @@
+local _, NS = ...
+local L = {}; NS.Logic = L
+local defaults = {
+    schema=1, enabled=true, world=true, battleground=false, arena=false,
+    targetEnabled=true, stealthEnabled=true, rogue=true, druid=true,
+    targetCombat=false, stealthCombat=true, targetGraphics=true, stealthGraphics=true,
+    targetSound=true, stealthSound=true, targetChat=false, stealthChat=false,
+    repeatSeconds=10, duration=4, soundPause=1, targetChannel="Master", stealthChannel="Master",
+    targetSoundID="target", stealthSoundID="stealth", customSounds={}, customSoundNextID=1,
+    separate=false, x=0, y=180, targetX=0, targetY=180, stealthX=0, stealthY=240,
+    bannerScale=1, font="standard", fontSize=20,
+    targetColor={1,.61,.27}, stealthColor={.73,.50,1},
+    listMode="auto", listRows=8, listWidth=340, listScale=1, listHold=60,
+    listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, historyEnabled=true,
+}
+L.Defaults = defaults
+L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
+    bannerScale={.6,2},fontSize={12,36},listRows={3,20},listWidth={260,600},
+    listScale={.6,2},listHold={0,300},x={-2500,2500},y={-1500,1500},
+    targetX={-2500,2500},targetY={-1500,1500},stealthX={-2500,2500},stealthY={-1500,1500},
+    listX={-2500,2500},listY={-1500,1500},customSoundNextID={1,1000000}}
+local choices={font={standard=true,comic=true,epic=true,heavy=true},listMode={auto=true,always=true,manual=true},
+    targetChannel={Master=true,SFX=true,Dialog=true},stealthChannel={Master=true,SFX=true,Dialog=true},
+    listAnchor={CENTER=true,TOPRIGHT=true}}
+function L.Copy(value)
+    if type(value) ~= "table" then return value end
+    local result={}; for k,v in pairs(value) do result[k]=L.Copy(v) end; return result
+end
+function L.Finite(value) return type(value)=="number" and value==value and value~=math.huge and value~=-math.huge end
+function L.Clean(value, limit)
+    if type(value)~="string" then return nil end
+    value=value:gsub("|",""):gsub("[%c]"," "):match("^%s*(.-)%s*$")
+    return value~="" and value:sub(1,limit or 100) or nil
+end
+function L.Sanitize(raw)
+    raw=type(raw)=="table" and raw or {}; local out={}
+    for k,v in pairs(defaults) do
+        local input=raw[k]
+        if type(v)=="boolean" then out[k]=type(input)=="boolean" and input or (type(input)~="boolean" and v)
+        elseif L.Bounds[k] then local b=L.Bounds[k]; out[k]=L.Finite(input) and math.max(b[1],math.min(b[2],input)) or v
+        elseif choices[k] then out[k]=choices[k][input or ""] and input or v
+        elseif k=="customSounds" then out[k]=NS.Sounds and NS.Sounds.SanitizeCustom(input) or {}
+        elseif type(v)=="table" then
+            out[k]={}; for i=1,3 do local c=type(input)=="table" and input[i]; out[k][i]=L.Finite(c) and math.max(0,math.min(1,c)) or v[i] end
+        elseif type(v)=="string" then out[k]=L.Clean(input,160) or v
+        else out[k]=v end
+    end
+    out.listRows=math.floor(out.listRows); out.fontSize=math.floor(out.fontSize)
+    out.schema=1; out.setup=type(raw.setup)=="table" and raw.setup or nil
+    return out
+end
+function L.Target(state, observed, combat, db, now)
+    local event, alert=false,false
+    state.target=observed -- nil means unknown; never turns a confirmed true into false.
+    if observed~=nil then
+        if observed and state.confirmed~=true then event=true; state.pending=true end
+        if not observed then state.pending=false end
+        state.confirmed=observed
+    end
+    if observed==true and state.pending then
+        if not db.targetEnabled then state.pending=false
+        elseif not combat or db.targetCombat then
+            state.pending=false
+            if not state.lastAlert or now-state.lastAlert>=db.repeatSeconds then state.lastAlert=now; alert=true end
+        end
+    end
+    return event,alert
+end
+L.Spells={ [1784]="stealth",[1785]="stealth",[1786]="stealth",[1787]="stealth",
+    [1856]="vanish",[1857]="vanish",[26889]="vanish",
+    [5215]="prowl",[6783]="prowl",[9913]="prowl" }
+function L.SpellAllowed(spell, db)
+    return spell=="prowl" and db.druid or ((spell=="stealth" or spell=="vanish") and db.rogue) or false
+end
+function L.Rows(enemies, now, hold)
+    local out={}
+    for _,v in pairs(enemies) do
+        if v.visible or now-v.lastSeen<=hold then out[#out+1]=v end
+    end
+    local function rank(v)
+        if not v.visible then return 4 end
+        if v.target==true then return 1 end
+        if v.stealthAt and now-v.stealthAt<=10 then return 2 end
+        return 3
+    end
+    table.sort(out,function(a,b)
+        local x,y=rank(a),rank(b); if x~=y then return x<y end
+        if a.lastSeen~=b.lastSeen then return a.lastSeen>b.lastSeen end
+        return a.name<b.name
+    end)
+    return out
+end
+function L.Banners(entries, event, now, duration)
+    local out={}
+    for _,v in ipairs(entries) do if v.expires>now then out[#out+1]=v end end
+    event=L.Copy(event); event.expires=now+duration; event.priority=event.kind=="stealth" and 2 or 1
+    out[#out+1]=event
+    table.sort(out,function(a,b) if a.priority~=b.priority then return a.priority>b.priority end return a.expires>b.expires end)
+    -- Bound summaries as well as visible rows during an extreme event burst.
+    while #out>100 do table.remove(out) end
+    return out
+end

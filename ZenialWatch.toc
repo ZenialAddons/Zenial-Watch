@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: ZENIAL Watch
+## Notes: Enemy targeting and observed stealth alerts, nearby players and local history for WoW Forever
+## Notes-deDE: Gegner-Target- und beobachtete Stealth-Warnungen, Gegnerliste und lokaler Verlauf für WoW Forever
+## Author: ZENIAL
+## Version: 0.1.0-beta.4
+## SavedVariables: ZenialWatchDB, ZenialWatchHistoryDB, ZenialMinimapDB
+## IconTexture: Interface\AddOns\ZenialWatch\Media\Icon.tga
+## X-License: MIT
+
+Locale.lua
+Logic.lua
+Adapter.lua
+History.lua
+Sounds.lua
+Theme.lua
+Widgets.lua
+Display.lua
+SettingsUI.lua
+ConfigWizard.lua
+Setup.lua
+Core.lua
+Launcher.lua
+LauncherSpec.lua
