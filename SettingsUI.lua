@@ -164,7 +164,7 @@ function builders.history(v,p)
 end
 function U.DiagnosticText()
     local app=NS.App
-    return table.concat({"ZENIAL Watch 0.1.0-beta.4",app.status,
+    return table.concat({"ZENIAL Watch 0.1.0",app.status,
         tr("Namensplaketten: ","Nameplates: ")..(A.Nameplates() and tr("An","On") or tr("Aus","Off")),
         tr("Target-Ereignisse: ","Target events: ")..app.counts.target,
         tr("Stealth-Ereignisse: ","Stealth events: ")..app.counts.stealth,
