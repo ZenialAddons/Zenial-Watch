@@ -80,10 +80,10 @@ function S.Initialize(fresh)
         v:Number(p,"bannerScale",tr("Bannergröße","Banner scale"),-142,.6,2,.1)
         v:Number(p,"duration",tr("Anzeigedauer (s)","Display duration (s)"),-214,1,15,1)
     end)
-    page("Deine Gegnerliste","Your enemy list","Die Liste ist ein eigener verschiebbarer Bereich. Nicht mehr erfasste Gegner bleiben kurz ausgegraut und zeigen eine vergangene Beobachtung.",
-        "The list has its own movable area. Unseen enemies briefly remain grey, showing a past observation.",function(v,p)
+    page("Deine Gegnerliste","Your enemy list","Die Liste ist ein eigener verschiebbarer Bereich und wächst mit der Zahl der Gegner. Nicht mehr erfasste Gegner bleiben kurz ausgegraut und zeigen eine vergangene Beobachtung.",
+        "The list has its own movable area and grows with the number of enemies. Unseen enemies briefly remain grey, showing a past observation.",function(v,p)
         v:Dropdown(p,"listMode",0,0,552,U.ListModes)
-        v:Number(p,"listRows",tr("Sichtbare Zeilen","Visible rows"),-56,3,20,1)
+        v:Number(p,"listRows",tr("Maximale Zeilen","Maximum rows"),-56,3,20,1)
         v:Number(p,"listWidth",tr("Listenbreite","List width"),-134,260,600,10)
     end)
     page("Deine Sounds","Your sounds","Wähle je Warnart einen Klang oder schalte ihn aus. Stealth darf Target unterbrechen. Eigene Dateien und Soundkanäle findest du später in den Sounds-Einstellungen.",
@@ -102,8 +102,8 @@ function S.Initialize(fresh)
         v:Button(p,tr("Target testen","Test target"),0,-48,260,function()NS.Display.Preview(S.PreviewConfig(v.draft),"target")end)
         v:Button(p,tr("Stealth testen","Test stealth"),282,-48,260,function()NS.Display.Preview(S.PreviewConfig(v.draft),"stealth")end)
         v.placementButton=v:Button(p,tr("Banner und Liste positionieren","Position banners and list"),0,-96,360,function()NS.Display.Placement(v)end)
-        v:Label(p,tr("Mit /zwatch unlock verschiebst du später die laufenden Anzeigen. /zwatch lock sperrt sie wieder.",
-            "Use /zwatch unlock to move the live displays later. /zwatch lock locks them again."),0,-150,552,66,"GameFontHighlightSmall","muted")
+        v:Label(p,tr("Mit /zwatch unlock verschiebst du später die Banner, /zwatch lock sperrt sie wieder. Die Gegnerliste ziehst du an ihrer Kopfleiste; /zwatch list zeigt sie auch ohne Gegner.",
+            "Use /zwatch unlock to move the banners later and /zwatch lock to lock them again. Drag the enemy list by its header; /zwatch list shows it without enemies too."),0,-150,552,66,"GameFontHighlightSmall","muted")
     end)
     page("ZENIAL Watch ist bereit","ZENIAL Watch is ready","Prüfe deine Auswahl. „Fertig“ speichert die accountweiten Einstellungen. Alle weiteren Regler findest du jederzeit unter /zwatch.",
         "Review your choices. Finish saves account-wide settings. All additional controls are available through /zwatch.",function(v,p)

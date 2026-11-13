@@ -11,17 +11,18 @@ local defaults = {
     bannerScale=1, font="standard", fontSize=20,
     targetColor={1,.61,.27}, stealthColor={.73,.50,1},
     listMode="auto", listRows=8, listWidth=340, listScale=1, listHold=60,
-    listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, historyEnabled=true,
+    listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, listLocked=false, historyEnabled=true,
 }
 L.Defaults = defaults
 L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
     bannerScale={.6,2},fontSize={12,36},listRows={3,20},listWidth={260,600},
     listScale={.6,2},listHold={0,300},x={-2500,2500},y={-1500,1500},
     targetX={-2500,2500},targetY={-1500,1500},stealthX={-2500,2500},stealthY={-1500,1500},
-    listX={-2500,2500},listY={-1500,1500},customSoundNextID={1,1000000}}
+    listX={-4000,4000},listY={-1500,1500},customSoundNextID={1,1000000}}
 local choices={font={standard=true,comic=true,epic=true,heavy=true},listMode={auto=true,always=true,manual=true},
     targetChannel={Master=true,SFX=true,Dialog=true},stealthChannel={Master=true,SFX=true,Dialog=true},
-    listAnchor={CENTER=true,TOPRIGHT=true}}
+    -- CENTER is the saved form before 0.2.0; the display converts it to TOPLEFT.
+    listAnchor={CENTER=true,TOPRIGHT=true,TOPLEFT=true}}
 function L.Copy(value)
     if type(value) ~= "table" then return value end
     local result={}; for k,v in pairs(value) do result[k]=L.Copy(v) end; return result
@@ -31,6 +32,16 @@ function L.Clean(value, limit)
     if type(value)~="string" then return nil end
     value=value:gsub("|",""):gsub("[%c]"," "):match("^%s*(.-)%s*$")
     return value~="" and value:sub(1,limit or 100) or nil
+end
+-- Position and height of the standalone settings window; nil until the user moves or resizes it.
+local function window(raw)
+    if type(raw)~="table" then return nil end
+    local out={}
+    if L.Finite(raw.x) and L.Finite(raw.y) then
+        out.x=math.max(-4000,math.min(4000,raw.x)); out.y=math.max(-2500,math.min(2500,raw.y))
+    end
+    if L.Finite(raw.height) then out.height=math.max(420,math.min(2000,raw.height)) end
+    return next(out) and out or nil
 end
 function L.Sanitize(raw)
     raw=type(raw)=="table" and raw or {}; local out={}
@@ -47,6 +58,7 @@ function L.Sanitize(raw)
     end
     out.listRows=math.floor(out.listRows); out.fontSize=math.floor(out.fontSize)
     out.schema=1; out.setup=type(raw.setup)=="table" and raw.setup or nil
+    out.window=window(raw.window)
     return out
 end
 function L.Target(state, observed, combat, db, now)

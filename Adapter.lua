@@ -25,8 +25,13 @@ function A.FullName(unit)
     -- A partial first name cannot identify a Forever player reliably.
     return nil
 end
+-- The realm does not change during a session, so it is read once it is available.
+function A.Realm()
+    if not A.realm then A.realm=NS.Logic.Clean(A.Call(GetRealmName),64) end
+    return A.realm
+end
 function A.Scope()
-    local name,realm=A.FullName("player"),NS.Logic.Clean(A.Call(GetRealmName),64)
+    local name,realm=A.FullName("player"),A.Realm()
     return name and realm and (realm.."/"..name) or nil
 end
 function A.Enemy(unit)
@@ -36,7 +41,7 @@ function A.Enemy(unit)
     local guid=NS.Logic.Clean(A.Call(UnitGUID,unit),80)
     local _,class=A.Call(UnitClass,unit); class=NS.Logic.Clean(class,20)
     local level=A.Call(UnitLevel,unit); if not NS.Logic.Finite(level) or level<=0 then level=nil end
-    local realm=NS.Logic.Clean(A.Call(GetRealmName),64)
+    local realm=A.Realm()
     if not realm then return nil end
     -- Full names are unique within a Forever realm; intermittent GUID secrecy must
     -- not create a second encounter for the same player.
@@ -58,7 +63,9 @@ function A.Context(db)
     if kind=="party" or kind=="raid" then return false,NS.Text("In Dungeons und Raids deaktiviert.","Disabled in dungeons and raids.") end
     local active=kind=="arena" and db.arena or kind=="pvp" and db.battleground or (kind=="none" and db.world)
     if not active then return false,NS.Text("Dieser Bereich ist ausgeschaltet oder unbekannt.","This area is disabled or unknown.") end
-    return true,(kind=="arena" or kind=="pvp") and NS.Text("PvP: Erkennung kann eingeschränkt sein.","PvP: detection may be restricted.") or NS.Text("Sucht nach erreichbaren Gegnern.","Looking for accessible enemies.")
+    -- Third value: detection is limited here, which the enemy list states in its status line.
+    local limited=kind=="arena" or kind=="pvp"
+    return true,limited and NS.Text("PvP: Erkennung kann eingeschränkt sein.","PvP: detection may be restricted.") or NS.Text("Sucht nach erreichbaren Gegnern.","Looking for accessible enemies."),limited
 end
 function A.Nameplates() return A.Call(GetCVarBool,"nameplateShowEnemies")==true end
 -- Nameplates are the earliest source this addon has, so their range decides how soon an enemy shows up.

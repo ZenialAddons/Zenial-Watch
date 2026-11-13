@@ -1,152 +1,272 @@
-local addonName,NS=...
-local A,L,H,D=NS.Adapter,NS.Logic,NS.History,NS.Display
-local App={enemies={},targetStates={},bindings={},casts={},status="",active=false,counts={target=0,stealth=0},views={}}
-NS.App=App
+local addonName, NS = ...
+local A, L, H, D = NS.Adapter, NS.Logic, NS.History, NS.Display
+
+local App = {enemies = {}, targetStates = {}, bindings = {}, casts = {}, plates = {}, status = "", active = false,
+    limited = false, counts = {target = 0, stealth = 0}, views = {}, historyVersion = 0}
+NS.App = App
+
+-- Unit tokens that can show an enemy player. Nameplate tokens are followed through their events;
+-- a sweep over all of them every few seconds covers reloads and missed events.
+local FIXED = {"target", "focus", "mouseover", "arena1", "arena2", "arena3", "arena4", "arena5"}
+local FIXED_SET = {}
+for _, unit in ipairs(FIXED) do FIXED_SET[unit] = true end
+local PLATES = {}
+for i = 1, 40 do PLATES[i] = "nameplate" .. i end
+local SWEEP_SECONDS = 2
+
 function App:Changed()
-    local setup=self.db.setup
-    self.db=L.Sanitize(self.db); self.db.setup=setup; ZenialWatchDB=self.db
-    self:Scan(); D.Refresh(); NS.SettingsUI.Refresh()
+    local setup = self.db.setup
+    self.db = L.Sanitize(self.db); self.db.setup = setup; ZenialWatchDB = self.db
+    self:Scan(true)
+    D.Refresh(); NS.SettingsUI.Refresh()
 end
-function App:Event(kind,enemy,spell,alert)
-    local e={kind=kind,spell=spell,name=enemy.name,class=enemy.class,level=enemy.level,
-        combat=A.Combat(),zone=L.Clean(A.Call(GetZoneText)) or ""}
-    self.counts[kind]=self.counts[kind]+1
-    if self.db.historyEnabled then H.Record(self.history,A.Scope(),e,A.Epoch()) end
+
+function App:Event(kind, enemy, spell, alert)
+    local e = {kind = kind, spell = spell, name = enemy.name, class = enemy.class, level = enemy.level,
+        combat = A.Combat(), zone = L.Clean(A.Call(GetZoneText)) or ""}
+    self.counts[kind] = self.counts[kind] + 1
+    if self.db.historyEnabled then
+        H.Record(self.history, A.Scope(), e, A.Epoch())
+        self.historyVersion = self.historyVersion + 1
+    end
     if alert then self:Alert(e) end
 end
+
 function App:Alert(e)
-    local db=self.db
-    if db[e.kind.."Graphics"] then D.Show(e,db) end
-    NS.Sounds.Play(db,e.kind,A.Clock(),false)
-    if db[e.kind.."Chat"] and DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44ZENIAL Watch|r · "..NS.EventText(e)) end
+    local db = self.db
+    if db[e.kind .. "Graphics"] then D.Show(e, db) end
+    NS.Sounds.Play(db, e.kind, A.Clock(), false)
+    if db[e.kind .. "Chat"] and DEFAULT_CHAT_FRAME then
+        DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44ZENIAL Watch|r · " .. NS.EventText(e))
+    end
 end
-function App:Tokens()
-    local out={"target","focus","mouseover"}
-    for i=1,5 do out[#out+1]="arena"..i end
-    for unit,binding in pairs(self.bindings) do if not binding.removedAt then out[#out+1]=unit end end
-    -- Rebuild nameplates after reloads and missed add events without inspecting frame tables.
-    for i=1,40 do local unit="nameplate"..i; if A.Call(UnitExists,unit)==true then out[#out+1]=unit end end
-    return out
+
+function App:Sweep(now)
+    for i = 1, #PLATES do
+        local unit = PLATES[i]
+        self.plates[unit] = A.Call(UnitExists, unit) == true or nil
+    end
+    self.sweptAt = now
 end
-function App:Scan()
+
+-- Reads one unit token into this scan's samples; several tokens of one player merge by key.
+function App:Sample(unit, now, visited, samples)
+    if visited[unit] then return end
+    visited[unit] = true
+    local info = A.Enemy(unit)
+    local binding = self.bindings[unit]
+    if not info then
+        if binding and not binding.removedAt then binding.removedAt = now end
+        return
+    end
+    if binding then
+        binding.key, binding.lastValid, binding.info, binding.removedAt = info.key, now, info, nil
+    else
+        self.bindings[unit] = {key = info.key, lastValid = now, info = info}
+    end
+    local sample = samples[info.key]
+    if not sample then sample = {info = info}; samples[info.key] = sample end
+    local targeting = A.Target(unit)
+    if targeting == true then sample.target = true
+    elseif targeting == false and sample.target ~= true then sample.target = false end
+end
+
+-- `quiet`: the caller refreshes the display itself (it refreshes more than the list).
+function App:Scan(quiet)
     if not self.db then return end
-    local active,status=A.Context(self.db)
-    self.active,self.status=active,status
-    if not active then self.enemies={}; self.bindings={}; self.casts={}; D.RefreshList(); return end
-    local now,combat=A.Clock(),A.Combat(); local samples,visited={},{}
-    for _,unit in ipairs(self:Tokens()) do if not visited[unit] then
-        visited[unit]=true
-        local info=A.Enemy(unit)
-        if info then
-            self.bindings[unit]={key=info.key,lastValid=now,info=info}
-            local sample=samples[info.key]
-            if not sample then sample={info=info}; samples[info.key]=sample end
-            local targeting=A.Target(unit)
-            if targeting==true then sample.target=true elseif targeting==false and sample.target~=true then sample.target=false end
-        else
-            local b=self.bindings[unit]
-            if b and not b.removedAt then b.removedAt=now end
+    local active, status, limited = A.Context(self.db)
+    local changed = active ~= self.active or status ~= self.status
+    self.active, self.status, self.limited = active, status, limited == true
+    if not active then
+        if next(self.enemies) or next(self.bindings) or next(self.casts) then
+            self.enemies, self.bindings, self.casts = {}, {}, {}
+            changed = true
         end
-    end end
-    for key,e in pairs(self.enemies) do e.visible=false; e.unit=nil; e.target=nil end
-    for key,sample in pairs(samples) do
+        -- Nothing to track here: the display only needs to hear about the transition.
+        if changed and not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
+        return
+    end
+    local now, combat = A.Clock(), A.Combat()
+    if self.sweepAlways or not self.sweptAt or now - self.sweptAt >= SWEEP_SECONDS then self:Sweep(now) end
+    local visited, samples = {}, {}
+    for i = 1, #FIXED do self:Sample(FIXED[i], now, visited, samples) end
+    -- Sample only updates existing entries here, so the traversal stays valid.
+    for unit, binding in pairs(self.bindings) do
+        if not binding.removedAt then self:Sample(unit, now, visited, samples) end
+    end
+    for unit in pairs(self.plates) do self:Sample(unit, now, visited, samples) end
+
+    for _, e in pairs(self.enemies) do e.visible = false; e.unit = nil; e.target = nil end
+    for key, sample in pairs(samples) do
         -- List retention does not rearm targeting. Keep the tiny confirmed state
         -- for this login even after an enemy's grey list row expires.
-        local e=self.enemies[key] or L.Copy(self.targetStates[key]) or {}; self.enemies[key]=e
-        for k,v in pairs(sample.info) do e[k]=v end
-        e.visible=true; e.lastSeen=now
-        local record,alert=L.Target(e,sample.target,combat,self.db,now)
-        self.targetStates[key]={confirmed=e.confirmed,pending=e.pending,lastAlert=e.lastAlert}
-        if record then self:Event("target",e,nil,alert)
-        elseif alert then self:Alert({kind="target",name=e.name,class=e.class}) end
+        local e = self.enemies[key] or L.Copy(self.targetStates[key]) or {}
+        self.enemies[key] = e
+        for k, v in pairs(sample.info) do e[k] = v end
+        e.visible = true; e.lastSeen = now
+        local record, alert = L.Target(e, sample.target, combat, self.db, now)
+        self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert}
+        if record then self:Event("target", e, nil, alert)
+        elseif alert then self:Alert({kind = "target", name = e.name, class = e.class}) end
     end
-    for key,e in pairs(self.enemies) do if not e.visible and now-e.lastSeen>self.db.listHold then self.enemies[key]=nil end end
-    for unit,b in pairs(self.bindings) do if b.removedAt and now-b.removedAt>1 then self.bindings[unit]=nil end end
-    for key,t in pairs(self.casts) do if now-t>2 then self.casts[key]=nil end end
-    if not self.prunedAt or now-self.prunedAt>60 then H.Prune(self.history,A.Epoch()); self.prunedAt=now end
-    D.RefreshList(); NS.SettingsUI.RefreshData()
+    for key, e in pairs(self.enemies) do
+        if not e.visible and now - e.lastSeen > self.db.listHold then self.enemies[key] = nil end
+    end
+    for unit, b in pairs(self.bindings) do
+        if b.removedAt and now - b.removedAt > 1 then self.bindings[unit] = nil end
+    end
+    for key, t in pairs(self.casts) do
+        if now - t > 2 then self.casts[key] = nil end
+    end
+    if not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
 end
-function App:Cast(unit,castGUID,spellID)
-    if not self.db or not A.Public(unit) or type(unit)~="string" or not A.Public(spellID) or type(spellID)~="number" then return end
-    local spell=L.Spells[spellID]; if not spell or not A.Context(self.db) then return end
-    local now=A.Clock(); local info=A.Enemy(unit)
+
+function App:Cast(unit, castGUID, spellID)
+    -- Every spell cast near the player arrives here; the spell table rejects almost all of them first.
+    if not self.db or not A.Public(spellID) or type(spellID) ~= "number" then return end
+    local spell = L.Spells[spellID]
+    if not spell or not A.Public(unit) or type(unit) ~= "string" or not A.Context(self.db) then return end
+    local now = A.Clock()
+    local info = A.Enemy(unit)
     if not info then
-        local b=self.bindings[unit]
+        local b = self.bindings[unit]
         -- A public existing but unreadable/friendly unit is not the old disappeared enemy.
-        if A.Call(UnitExists,unit)~=false or not b or now-b.lastValid>.25 then return end
-        info=b.info
+        if A.Call(UnitExists, unit) ~= false or not b or now - b.lastValid > .25 then return end
+        info = b.info
     end
-    local binding=self.bindings[unit]
-    if binding and binding.key~=info.key then self.bindings[unit]=nil end
-    local stamp=info.key..":"..spellID
-    if self.casts[stamp] and now-self.casts[stamp]<.5 then return end
-    if A.Public(castGUID) and type(castGUID)=="string" and castGUID~="" then
-        local key=info.key..":"..castGUID
-        if self.casts[key] then return end; self.casts[key]=now
+    local binding = self.bindings[unit]
+    if binding and binding.key ~= info.key then self.bindings[unit] = nil end
+    local stamp = info.key .. ":" .. spellID
+    if self.casts[stamp] and now - self.casts[stamp] < .5 then return end
+    if A.Public(castGUID) and type(castGUID) == "string" and castGUID ~= "" then
+        local key = info.key .. ":" .. castGUID
+        if self.casts[key] then return end
+        self.casts[key] = now
     end
-    self.casts[stamp]=now
-    local e=self.enemies[info.key] or L.Copy(info); self.enemies[info.key]=e
-    e.lastSeen=e.lastSeen or now; e.stealthAt=now; e.spell=spell
-    if A.Enemy(unit) then e.visible=true; e.unit=unit; e.lastSeen=now end
-    self:Event("stealth",e,spell,self.db.stealthEnabled and L.SpellAllowed(spell,self.db) and (not A.Combat() or self.db.stealthCombat))
+    self.casts[stamp] = now
+    local e = self.enemies[info.key] or L.Copy(info)
+    self.enemies[info.key] = e
+    e.lastSeen = e.lastSeen or now; e.stealthAt = now; e.spell = spell
+    if A.Enemy(unit) then e.visible = true; e.unit = unit; e.lastSeen = now end
+    self:Event("stealth", e, spell,
+        self.db.stealthEnabled and L.SpellAllowed(spell, self.db) and (not A.Combat() or self.db.stealthCombat))
     D.RefreshList(); NS.SettingsUI.RefreshData()
 end
+
 function App:Initialize()
     if self.db then return end
-    local fresh=type(ZenialWatchDB)~="table" or next(ZenialWatchDB)==nil
-    self.db=L.Sanitize(ZenialWatchDB); ZenialWatchDB=self.db
-    self.history=type(ZenialWatchHistoryDB)=="table" and ZenialWatchHistoryDB or {}
-    ZenialWatchHistoryDB=self.history; H.Prune(self.history,A.Epoch())
+    local fresh = type(ZenialWatchDB) ~= "table" or next(ZenialWatchDB) == nil
+    self.db = L.Sanitize(ZenialWatchDB); ZenialWatchDB = self.db
+    self.history = type(ZenialWatchHistoryDB) == "table" and ZenialWatchHistoryDB or {}
+    ZenialWatchHistoryDB = self.history
+    -- Age and size limits are enforced here and at logout; recording keeps the size limit in between.
+    H.Prune(self.history, A.Epoch())
+    self.historyVersion = self.historyVersion + 1
     D.Initialize(); NS.Setup.Initialize(fresh)
-    self:Scan(); D.Refresh()
+    self:Scan(true); D.Refresh()
 end
-local driver=CreateFrame("Frame"); NS.Driver=driver
-local events={"ADDON_LOADED","PLAYER_LOGIN","PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","PLAYER_TARGET_CHANGED",
-    "PLAYER_FOCUS_CHANGED","UPDATE_MOUSEOVER_UNIT","NAME_PLATE_UNIT_ADDED","NAME_PLATE_UNIT_REMOVED",
-    "UNIT_TARGET","UNIT_SPELLCAST_SUCCEEDED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED","CVAR_UPDATE","PLAYER_LOGOUT"}
-App.missingEvents={}
-for _,event in ipairs(events) do if not pcall(driver.RegisterEvent,driver,event) then App.missingEvents[#App.missingEvents+1]=event end end
-driver:SetScript("OnEvent",function(_,event,...)
-    local first=...
-    if event=="ADDON_LOADED" and first==addonName then App:Initialize()
-    elseif event=="PLAYER_LOGIN" then App:Initialize(); NS.Setup.Schedule()
+
+local driver = CreateFrame("Frame")
+NS.Driver = driver
+local events = {"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_TARGET_CHANGED",
+    "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+    "UNIT_TARGET", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CVAR_UPDATE", "PLAYER_LOGOUT"}
+App.missingEvents = {}
+for _, event in ipairs(events) do
+    if not pcall(driver.RegisterEvent, driver, event) then
+        App.missingEvents[#App.missingEvents + 1] = event
+        -- Without the nameplate events every scan has to look at all nameplate tokens.
+        if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then App.sweepAlways = true end
+    end
+end
+
+local function unitToken(value)
+    return A.Public(value) and type(value) == "string" and value or nil
+end
+
+-- Settings and wizard show combat- and CVar-dependent controls.
+local function refreshControls()
+    NS.SettingsUI.Refresh()
+    local wizard = NS.Setup.wizard
+    if wizard and wizard.frame and wizard.frame:IsShown() then wizard:Changed() end
+end
+
+local handlers = {}
+function handlers.UNIT_SPELLCAST_SUCCEEDED(...) App:Cast(...) end
+function handlers.NAME_PLATE_UNIT_ADDED(first)
+    local unit = unitToken(first)
+    if unit then App.plates[unit] = true; App.bindings[unit] = nil end
+    App:Scan()
+end
+function handlers.NAME_PLATE_UNIT_REMOVED(first)
+    local unit = unitToken(first)
+    if unit then
+        App.plates[unit] = nil
+        if App.bindings[unit] then App.bindings[unit].removedAt = A.Clock() end
+    end
+    App:Scan()
+end
+function handlers.UNIT_TARGET(first)
+    -- Fires for every unit the client knows; only tokens Watch reads can change its picture.
+    -- Anything it misses is picked up by the next periodic scan.
+    local unit = unitToken(first)
+    if unit and (FIXED_SET[unit] or App.bindings[unit] or App.plates[unit]) then App:Scan() end
+end
+function handlers.PLAYER_TARGET_CHANGED() App:Scan() end
+handlers.PLAYER_FOCUS_CHANGED = handlers.PLAYER_TARGET_CHANGED
+handlers.UPDATE_MOUSEOVER_UNIT = handlers.PLAYER_TARGET_CHANGED
+function handlers.PLAYER_ENTERING_WORLD()
+    App.sweptAt = nil
+    App:Scan(true); D.Refresh()
+end
+handlers.ZONE_CHANGED_NEW_AREA = handlers.PLAYER_ENTERING_WORLD
+function handlers.PLAYER_REGEN_DISABLED()
+    D.EndPlacement()
+    -- A drag or resize in progress ends here, so the click areas can still be bound for this fight.
+    D.EndDrag(); D.EndSize()
+    App:Scan(true); D.Refresh(); refreshControls()
+end
+function handlers.PLAYER_REGEN_ENABLED()
+    App:Scan(true); D.Refresh(); refreshControls()
+end
+handlers.CVAR_UPDATE = handlers.PLAYER_REGEN_ENABLED
+function handlers.PLAYER_LOGOUT() H.Prune(App.history, A.Epoch()) end
+
+driver:SetScript("OnEvent", function(_, event, ...)
+    local first = ...
+    if event == "ADDON_LOADED" then
+        if first == addonName then App:Initialize() end
+    elseif event == "PLAYER_LOGIN" then
+        App:Initialize(); NS.Setup.Schedule()
     elseif App.db then
-        if event=="PLAYER_REGEN_DISABLED" then D.EndPlacement() end
-        if event=="UNIT_SPELLCAST_SUCCEEDED" then App:Cast(...)
-        elseif event=="NAME_PLATE_UNIT_ADDED" then
-            if A.Public(first) and type(first)=="string" then App.bindings[first]=nil end; App:Scan()
-        elseif event=="NAME_PLATE_UNIT_REMOVED" then
-            if A.Public(first) and type(first)=="string" and App.bindings[first] then App.bindings[first].removedAt=A.Clock() end
-            App:Scan()
-        elseif event=="PLAYER_LOGOUT" then H.Prune(App.history,A.Epoch())
-        else
-            App:Scan(); D.Refresh()
-            if event=="CVAR_UPDATE" or event=="PLAYER_REGEN_ENABLED" or event=="PLAYER_REGEN_DISABLED" then
-                NS.SettingsUI.Refresh()
-                local wizard=NS.Setup.wizard
-                if wizard and wizard.frame and wizard.frame:IsShown() then wizard:Changed() end
-            end
-        end
+        local handler = handlers[event]
+        if handler then handler(...) end
     end
 end)
-local elapsed=0
-driver:SetScript("OnUpdate",function(_,dt)
+
+local elapsed = 0
+driver:SetScript("OnUpdate", function(_, dt)
     if not App.db then return end
-    elapsed=elapsed+dt; if elapsed<.25 then return end; elapsed=0
+    elapsed = elapsed + dt
+    if elapsed < .25 then return end
+    elapsed = 0
     App:Scan(); D.UpdateBanners()
 end)
-SLASH_ZENIALWATCH1="/zwatch"
-SlashCmdList.ZENIALWATCH=function(command)
+
+SLASH_ZENIALWATCH1 = "/zwatch"
+SlashCmdList.ZENIALWATCH = function(command)
     if not App.db then return end
-    command=(command or ""):match("^%s*(.-)%s*$"):lower()
-    if command=="config" then NS.Setup.Open()
-    elseif command=="test" then D.Preview(App.db,"target"); D.Preview(App.db,"stealth")
-    elseif command=="unlock" or command=="lock" then App.db.locked=command=="lock"; App:Changed()
-    elseif command=="list" then D.manual=not D.manual; D.RefreshList()
-    elseif command=="debug" then NS.SettingsUI.Open("diagnostics")
+    command = (command or ""):match("^%s*(.-)%s*$"):lower()
+    if command == "config" then NS.Setup.Open()
+    elseif command == "test" then D.Preview(App.db, "target"); D.Preview(App.db, "stealth")
+    elseif command == "unlock" or command == "lock" then App.db.locked = command == "lock"; App:Changed()
+    elseif command == "list" then D.manual = not D.manual; D.RefreshList()
+    elseif command == "debug" then NS.SettingsUI.Open("diagnostics")
     else NS.SettingsUI.Toggle() end
 end
-_G.ZenialAddonPanels=_G.ZenialAddonPanels or {}
-_G.ZenialAddonPanels.ZenialWatch={apiVersion=1,CreatePanel=function(parent)
-    local view=NS.SettingsUI.Create(parent,true); return view.frame,function()view:Refresh()end
+
+_G.ZenialAddonPanels = _G.ZenialAddonPanels or {}
+_G.ZenialAddonPanels.ZenialWatch = {apiVersion = 1, CreatePanel = function(parent)
+    local view = NS.SettingsUI.Create(parent, true)
+    return view.frame, function() view:Refresh() end
 end}

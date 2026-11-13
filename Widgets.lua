@@ -24,3 +24,38 @@ function W.CloseButton(parent,action)
     end
     return W.Tip(close,"Schließen","Close")
 end
+-- Cursor position in UIParent units, or nil when the client does not report one.
+local function cursor()
+    if type(GetCursorPosition)~="function" then return nil end
+    local x,y=GetCursorPosition(); local scale=UIParent:GetEffectiveScale()
+    if type(x)~="number" or type(y)~="number" or type(scale)~="number" or scale<=0 then return nil end
+    return x/scale,y/scale
+end
+-- Corner grip for resizing by hand. `begin()` may return false to refuse; `drag(dx,dy)` receives the cursor
+-- movement since the press in UIParent units, dy growing downwards; `finish()` runs once on release.
+-- Begin/Drag/End are also fields, so the three steps can be driven without a mouse.
+function W.SizeGrip(parent,begin,drag,finish)
+    local grip=CreateFrame("Button",nil,parent); grip:SetSize(14,14); grip:SetPoint("BOTTOMRIGHT",-2,2)
+    grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+    grip.Drag=drag
+    function grip.End()
+        if not grip.active then return end
+        grip.active=false; grip:SetScript("OnUpdate",nil); finish()
+    end
+    function grip.Begin()
+        if grip.active or begin()==false then return end
+        grip.active=true; grip.startX,grip.startY=cursor()
+        grip:SetScript("OnUpdate",function()
+            local x,y=cursor()
+            if x and grip.startX then drag(x-grip.startX,grip.startY-y) end
+            -- A release outside the grip does not always reach OnMouseUp.
+            if type(IsMouseButtonDown)=="function" and not IsMouseButtonDown("LeftButton") then grip.End() end
+        end)
+    end
+    grip:SetScript("OnMouseDown",function(_,button) if button=="LeftButton" then grip.Begin() end end)
+    grip:SetScript("OnMouseUp",function() grip.End() end)
+    grip:SetScript("OnHide",function() grip.End() end)
+    return grip
+end
