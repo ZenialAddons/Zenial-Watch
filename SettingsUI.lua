@@ -8,10 +8,10 @@ local WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_MIN_HEIGHT = 850, 660, 420
 
 local titles = {
     general = tr("Allgemein", "General"), alerts = tr("Warnungen", "Alerts"), display = tr("Darstellung", "Display"),
-    nearby = tr("Gegnerliste", "Nearby enemies"), sounds = tr("Sounds", "Sounds"), history = tr("Verlauf", "History"),
+    nearby = tr("Gegnerliste", "Nearby enemies"), rivals = tr("Rivalen", "Rivals"), sounds = tr("Sounds", "Sounds"), history = tr("Verlauf", "History"),
     diagnostics = tr("Diagnose", "Diagnostics"),
 }
-local order = {"general", "alerts", "display", "nearby", "sounds", "history", "diagnostics"}
+local order = {"general", "alerts", "display", "nearby", "rivals", "sounds", "history", "diagnostics"}
 
 local function check(key, de, en) return {"check", key, tr(de, en)} end
 local function number(key, de, en) return {"number", key, tr(de, en)} end
@@ -179,6 +179,69 @@ function builders.nearby(v, p)
         "The list grows with the number of enemies up to the maximum rows. Drag the header to move it, the bottom-right corner to change width and rows; in combat with bound rows it stays fixed. “Open list” shows it without enemies too, for example to place it. Left-click targets accessible enemies outside combat, right-click opens their history. Grey rows are past observations."),
         0, y - 44, 552, 96, "GameFontHighlightSmall", "muted")
     return -y + 156
+end
+
+-- Page "Rivals": the history comes from ZENIAL Community; without it every control is disabled.
+function builders.rivals(v, p)
+    local R, controls = NS.Rivalry, {}
+    v:Label(p, tr("Nutzt deinen Rivalen-Verlauf aus ZENIAL Community. Davon wird nichts an die Gruppe gesendet.",
+        "Uses your rival history from ZENIAL Community. None of it is sent to your group."), 0, 0, 552, 34, "GameFontHighlightSmall", "muted")
+    local missing = v:Label(p, tr("Rivalen brauchen ZENIAL Community ab 6.5.0.", "Rivals need ZENIAL Community 6.5.0 or later."),
+        0, -36, 552, 22, "GameFontHighlightSmall", "gold")
+    local y = -62
+    for _, c in ipairs({
+        {"rivalList", "Bekannte Gegner in der Liste kennzeichnen", "Mark known enemies in the list"},
+        {"rivalNemesis", "Warnung bei Erzfeind", "Alert for your nemesis"},
+        {"rivalRival", "Warnung bei Rivalen", "Alert for rivals"},
+        {"rivalRevenge", "Warnung bei offener Revanche", "Alert when revenge is open"},
+    }) do
+        controls[#controls + 1] = v:Check(p, c[1], tr(c[2], c[3]), 0, y); y = y - 36
+    end
+    v:Label(p, tr("Je Spieler höchstens eine Warnung in 5 Minuten. Im Kampf wird nicht gewarnt.",
+        "At most one alert per player in 5 minutes. No alerts in combat."), 0, y, 552, 34, "GameFontHighlightSmall", "muted")
+    y = y - 40
+    local sound = v:Check(p, "rivalSound", tr("Rivalen-Sound", "Rival sound"), 0, y, nil, 135)
+    local dropdown = v:Dropdown(p, "rivalSoundID", 170, y, 280, NS.Sounds.Catalog(v.draft))
+    local listen = v:Button(p, tr("Anhören", "Listen"), 462, y, 90, function()
+        NS.Sounds.Play(v.draft, "rival", A.Clock(), true)
+        if NS.Sounds.error then v:SetMessage(NS.Sounds.error) end
+    end)
+    y = y - 44
+    local tests = {}
+    for i, mark in ipairs({"nemesis", "rival", "revenge"}) do
+        local label = ({nemesis = tr("Erzfeind testen", "Test nemesis"), rival = tr("Rivale testen", "Test rival"),
+            revenge = tr("Revanche testen", "Test revenge")})[mark]
+        tests[i] = v:Button(p, label, (i - 1) * 188, y, 176, function() NS.Display.Preview(v.draft, "rival", mark) end)
+    end
+    y = y - 44
+    v:Label(p, tr("Vorschau der Liste", "List preview"), 0, y, 552, 20, "GameFontHighlightSmall", "gold")
+    y = y - 24
+    local samples = {
+        {name = tr("Testgegner Eins", "Test enemy one"), level = 60, class = "WARRIOR", mark = "nemesis", balance = "2 : 7",
+            status = NS.Labels.target, targeting = true},
+        {name = tr("Testgegner Zwei", "Test enemy two"), level = 58, class = "ROGUE", mark = "rival", balance = "4 : 3",
+            status = NS.Labels.notTarget},
+    }
+    v.samples = {}
+    for i, sample in ipairs(samples) do
+        local row = NS.Display.CreateSampleRow(p)
+        row:SetPoint("TOPLEFT", p, "TOPLEFT", 0, y - (i - 1) * 44)
+        v.samples[i] = row
+    end
+    local available
+    v:AddUpdate(function()
+        available = R.Available()
+        missing:SetShown(not available)
+        for _, c in ipairs(controls) do c:SetEnabled(available) end
+        sound:SetEnabled(available)
+        local on = available and v.draft.rivalSound == true
+        dropdown:SetEnabled(on); listen:SetEnabled(on)
+        for _, b in ipairs(tests) do b:SetEnabled(available) end
+        for i, row in ipairs(v.samples) do NS.Display.SetSampleRow(row, samples[i], v.draft.rivalList == true) end
+    end)
+    -- Scans call this while the page is open, so a Community that loads later enables the controls.
+    v.rivalCheck = function() if available ~= R.Available() then v:Refresh() end end
+    return -y + 2 * 44 + 20
 end
 
 function builders.sounds(v, p)
@@ -426,8 +489,9 @@ function U.Create(parent, embedded)
     v.nav = {}
     for i, key in ipairs(order) do
         local id = key
-        local b = T.Button(f, titles[key], embedded and 92 or 130, 30, function() v:SelectPage(id) end, "secondary")
-        if embedded then b:SetPoint("TOPLEFT", 12 + (i - 1) * 98, -8)
+        -- Eight pages: narrower buttons keep the row as wide as the seven before it.
+        local b = T.Button(f, titles[key], embedded and 80 or 130, 30, function() v:SelectPage(id) end, "secondary")
+        if embedded then b:SetPoint("TOPLEFT", 12 + (i - 1) * 85, -8)
         else b:SetPoint("TOPLEFT", 18, -64 - (i - 1) * 36) end
         v.nav[key] = b
     end
@@ -457,6 +521,7 @@ function U.Create(parent, embedded)
         self:Refresh()
     end
     function v:RefreshData()
+        if self.index == "rivals" and self.rivalCheck then self.rivalCheck() end
         if self.index == "general" and self.statusLabel then
             local range = A.NameplateRange()
             self.statusLabel:SetText(NS.App.status .. "\n"

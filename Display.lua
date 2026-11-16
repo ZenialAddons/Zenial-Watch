@@ -246,11 +246,11 @@ local function createMark(row)
 end
 
 -- Brings the marks of a row up to date; nothing is touched while mark and balance stay as they were.
-local function applyMark(row, e)
+-- `base`: the width of the name line without any mark.
+local function applyMark(row, mark, balance, base)
     local R = NS.Rivalry
-    local mark, balance = R.Mark(e), R.Balance(e)
     local key = (mark or "") .. "|" .. (balance or "")
-    if row.rivalKey == key or not D.rowWidth then return end
+    if row.rivalKey == key or not base then return end
     row.rivalKey = key
     local colors = mark and R.Colors[mark]
     row.markBar:SetShown(colors ~= nil); row.tagBorder:SetShown(colors ~= nil)
@@ -272,9 +272,30 @@ local function applyMark(row, e)
         used = used + tagWidth + (balance and MARK_GAP or 0)
     end
     -- The name is cut off before it reaches the tag and the balance.
-    local base = D.rowWidth - 72
     row.name:SetWordWrap(used == 0)
     row.name:SetWidth(used == 0 and base or math.max(20, base - used - MARK_GAP))
+end
+
+-- Static sample rows for the settings page: the look of a list row, drawn by the same mark code,
+-- without click handling. `sample`: name, level, class, status, targeting, mark, balance.
+function D.CreateSampleRow(parent)
+    local row = frame("Frame", nil, parent)
+    T.StyleRow(row); row:SetSize(316, ROW)
+    row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 6, 0)
+    row.name = T.Text(row, "", "GameFontHighlight"); row.name:SetPoint("TOPLEFT", 36, -4); row.name:SetWidth(268)
+    row.status = T.Text(row, "", "GameFontHighlightSmall", "muted"); row.status:SetPoint("TOPLEFT", 36, -22); row.status:SetWidth(268)
+    createMark(row)
+    return row
+end
+
+function D.SetSampleRow(row, sample, marked)
+    setText(row.name, sample.name .. " · " .. sample.level)
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[sample.class]
+    row.name:SetTextColor(c and c.r or .96, c and c.g or .9, c and c.b or .76)
+    setText(row.status, sample.status)
+    if sample.targeting then row.status:SetTextColor(unpack(NS.App.db.targetColor)) else T.Tint(row.status, "SetTextColor", "muted") end
+    T.SetTexture(row.icon, T.ClassIcon(sample.class))
+    applyMark(row, marked and sample.mark or nil, marked and sample.balance or nil, 268)
 end
 
 local function createList()
@@ -612,7 +633,7 @@ function D.RefreshList()
             end
             T.SetTexture(row.icon, T.ClassIcon(e.class))
             row.icon:SetAlpha(present and 1 or .5)
-            applyMark(row, e)
+            applyMark(row, NS.Rivalry.Mark(e), NS.Rivalry.Balance(e), D.rowWidth and D.rowWidth - 72)
         end
     end
 
@@ -658,7 +679,11 @@ function D.Show(event, db)
     D.UpdateBanners(db)
 end
 
+-- Rival banners stack with the target banners and use their position.
+local function bannerKind(kind) return kind == "rival" and "target" or kind end
+
 local function bannerPosition(db, kind)
+    kind = bannerKind(kind)
     if db.separate then return db[kind .. "X"], db[kind .. "Y"] end
     return db.x, db.y
 end
@@ -677,7 +702,7 @@ function D.UpdateBanners(override)
         f:SetShown(e ~= nil)
         if e then
             local db = e.config or liveDB
-            local group = db.separate and e.kind or "shared"
+            local group = db.separate and bannerKind(e.kind) or "shared"
             local offset = counts[group]
             local height = math.max(70, db.fontSize * 2 + 44)
             counts[group] = offset + (height + 6) * db.bannerScale
@@ -691,13 +716,18 @@ function D.UpdateBanners(override)
                 f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "CENTER", x / db.bannerScale, (y - offset) / db.bannerScale)
                 f.text:SetText((e.preview and NS.Labels.preview .. " · " or "") .. e.name)
                 f.text:SetHeight(db.fontSize * 2 + 8)
-                f.text:SetTextColor(unpack(db[e.kind .. "Color"]))
+                if e.kind == "rival" then T.Tint(f.text, "SetTextColor", NS.Rivalry.BannerColors[e.mark])
+                else f.text:SetTextColor(unpack(db[e.kind .. "Color"])) end
                 f.text:SetFont(FONTS[db.font], db.fontSize, db.font == "heavy" and "THICKOUTLINE" or "OUTLINE")
                 f.meta:ClearAllPoints(); f.meta:SetPoint("TOPLEFT", 52, -(db.fontSize * 2 + 24))
                 local class = className(e.class)
-                f.meta:SetText((NS.Labels[e.spell or e.kind] or NS.Labels.stealth) .. (class and " · " .. class or "")
+                local rival = NS.Rivalry
+                f.meta:SetText(e.kind == "rival" and rival.BannerMeta(e, A.Epoch())
+                    or (NS.Labels[e.spell or e.kind] or NS.Labels.stealth) .. (class and " · " .. class or "")
+                    .. (e.mark and " · " .. rival.Name(e.mark) .. (e.balance and " " .. e.balance or "") or "")
                     .. (hint and tr(" · Klick zum Anvisieren nach dem Kampf", " · click to target after combat") or ""))
-                f.icon:SetTexture(e.kind == "target" and "Interface\\Icons\\Ability_Hunter_SniperShot" or "Interface\\Icons\\Ability_Stealth")
+                f.icon:SetTexture(e.kind == "rival" and NS.Rivalry.Icons[e.mark]
+                    or e.kind == "target" and "Interface\\Icons\\Ability_Hunter_SniperShot" or "Interface\\Icons\\Ability_Stealth")
             end
         else
             f.entry = nil
@@ -710,7 +740,7 @@ function D.UpdateBanners(override)
         local last = live[3]
         local db = last.config or liveDB
         local x, y = bannerPosition(db, last.kind)
-        local offset = counts[db.separate and last.kind or "shared"]
+        local offset = counts[db.separate and bannerKind(last.kind) or "shared"]
         D.summary:SetScale(db.bannerScale)
         D.summary:ClearAllPoints()
         D.summary:SetPoint("CENTER", UIParent, "CENTER", x / db.bannerScale, (y - offset) / db.bannerScale)
@@ -754,8 +784,15 @@ function D.Refresh()
     D.RefreshAnchors(); D.RefreshList(); D.UpdateBanners()
 end
 
-function D.Preview(db, kind)
+function D.Preview(db, kind, mark)
     local _, class = A.Call(UnitClass, "player")
+    if kind == "rival" then
+        D.Show({kind = "rival", mark = mark or "nemesis", class = L.Clean(class, 20), preview = true,
+            name = A.FullName("player") or tr("Testgegner", "Test enemy"),
+            standing = {key = "preview", kills = 2, deaths = 7, assists = 0, last = A.Epoch() - 2 * 86400}}, db or NS.App.db)
+        NS.Sounds.Play(db or NS.App.db, "rival", A.Clock(), true)
+        return
+    end
     D.Show({kind = kind or "target", spell = kind == "stealth" and "stealth" or nil,
         name = A.FullName("player") or tr("Testgegner", "Test enemy"), class = L.Clean(class, 20), preview = true}, db or NS.App.db)
     NS.Sounds.Play(db or NS.App.db, kind or "target", A.Clock(), true)

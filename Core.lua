@@ -31,7 +31,9 @@ end
 
 function App:Event(kind, enemy, spell, alert)
     local e = {kind = kind, spell = spell, name = enemy.name, class = enemy.class, level = enemy.level,
-        combat = A.Combat(), zone = L.Clean(A.Call(GetZoneText)) or ""}
+        combat = A.Combat(), zone = L.Clean(A.Call(GetZoneText)) or "",
+        -- Only the banner reads these two; the history copies fixed fields.
+        mark = NS.Rivalry.Mark(enemy), balance = NS.Rivalry.Balance(enemy)}
     self.counts[kind] = self.counts[kind] + 1
     if self.db.historyEnabled then
         H.Record(self.history, A.Scope(), e, A.Epoch())
@@ -42,7 +44,8 @@ end
 
 function App:Alert(e)
     local db = self.db
-    if db[e.kind .. "Graphics"] then D.Show(e, db) end
+    -- The rival alert has no graphics switch of its own: its three kinds are the switches.
+    if e.kind == "rival" or db[e.kind .. "Graphics"] then D.Show(e, db) end
     NS.Sounds.Play(db, e.kind, A.Clock(), false)
     if db[e.kind .. "Chat"] and DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44ZENIAL Watch|r · " .. NS.EventText(e))
@@ -119,11 +122,16 @@ function App:Scan(quiet)
         for k, v in pairs(sample.info) do e[k] = v end
         local fresh = not e.ownSeen or now - e.ownSeen > L.NearSeconds
         e.visible = true; e.lastSeen = now; e.ownSeen = now
+        if fresh then e.rivalFresh = true end
+        NS.Rivalry.RefreshOne(e)
         local record, alert = L.Target(e, sample.target, combat, self.db, now)
         S.Notify(e, fresh, record, sample.target == true, now)
         self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert}
         if record then self:Event("target", e, nil, alert)
-        elseif alert then self:Alert({kind = "target", name = e.name, class = e.class}) end
+        elseif alert then
+            self:Alert({kind = "target", name = e.name, class = e.class,
+                mark = NS.Rivalry.Mark(e), balance = NS.Rivalry.Balance(e)})
+        end
     end
     for key, e in pairs(self.enemies) do
         if not e.visible and now - e.lastSeen > self.db.listHold then self.enemies[key] = nil end
@@ -135,6 +143,7 @@ function App:Scan(quiet)
         if now - t > 2 then self.casts[key] = nil end
     end
     NS.Rivalry.Refresh(self.enemies)
+    NS.Rivalry.Alerts(self, now, combat)
     S.Tick(now)
     if not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
 end
@@ -165,6 +174,7 @@ function App:Cast(unit, castGUID, spellID)
     local e = self.enemies[info.key] or L.Copy(info)
     self.enemies[info.key] = e
     if e.borrowed then e.class, e.level, e.borrowed = info.class, info.level, nil end
+    NS.Rivalry.RefreshOne(e)
     e.lastSeen = e.lastSeen or now; e.stealthAt = now; e.spell = spell
     if A.Enemy(unit) then e.visible = true; e.unit = unit; e.lastSeen = now end
     self:Event("stealth", e, spell,

@@ -34,24 +34,36 @@ local function lookup(rivalry, e)
     return ok and clean(raw) or false
 end
 
--- Called by every scan for the listed enemies. An enemy is asked again only when the history changed
--- (revision), or when his GUID became known; every other scan costs one comparison per enemy.
+-- An enemy is asked again only when the history changed (revision), or when his GUID became known;
+-- every other call costs one comparison.
+local function update(e, rivalry, revision)
+    local guid = e.guid or false
+    if e.rivalry == nil or e.rivalryRev ~= revision or e.rivalryGuid ~= guid then
+        e.rivalry, e.rivalryRev, e.rivalryGuid = lookup(rivalry, e), revision, guid
+    end
+    e.mark = R.Mark(e)
+end
+
+local function forget(e)
+    if e.rivalry ~= nil then e.rivalry, e.rivalryRev, e.rivalryGuid, e.mark = nil, nil, nil, nil end
+    e.rivalFresh, e.rivalPending = nil, nil
+end
+
+-- Called by every scan for the listed enemies.
 function R.Refresh(enemies)
     local rivalry = api()
     if not rivalry then
-        for _, e in pairs(enemies) do
-            if e.rivalry ~= nil then e.rivalry, e.rivalryRev, e.rivalryGuid, e.mark = nil, nil, nil, nil end
-        end
+        for _, e in pairs(enemies) do forget(e) end
         return
     end
     local revision = rivalry.revision
-    for _, e in pairs(enemies) do
-        local guid = e.guid or false
-        if e.rivalry == nil or e.rivalryRev ~= revision or e.rivalryGuid ~= guid then
-            e.rivalry, e.rivalryRev, e.rivalryGuid = lookup(rivalry, e), revision, guid
-        end
-        e.mark = R.Mark(e)
-    end
+    for _, e in pairs(enemies) do update(e, rivalry, revision) end
+end
+
+-- The same for one record, for events that need the mark before the scan has finished.
+function R.RefreshOne(e)
+    local rivalry = api()
+    if rivalry then update(e, rivalry, rivalry.revision) else forget(e) end
 end
 
 local function enabled()
@@ -122,6 +134,68 @@ function R.TooltipLines(e, now)
     end
     lines[#lines + 1] = {kind = "hint", text = tr("Umschalt-Rechtsklick: Rivalen-Profil", "Shift-right-click: rival profile")}
     return lines
+end
+
+local LABELS = {
+    nemesis = tr("Erzfeind entdeckt", "Nemesis spotted"),
+    rival = tr("Rivale entdeckt", "Rival spotted"),
+    revenge = tr("Revanche möglich", "Revenge possible"),
+}
+
+-- Meta line of a rival banner: label, class, balance and the last fight.
+function R.BannerMeta(event, now)
+    local s = event.standing or {}
+    local class = event.class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[event.class] or event.class)
+    local text = (LABELS[event.mark] or "") .. (class and " · " .. class or "")
+        .. " · Kills " .. (s.kills or 0) .. " · " .. tr("Tode ", "Deaths ") .. (s.deaths or 0)
+    if s.last then text = text .. tr(" · letzter Kampf ", " · last fight ") .. R.Ago(now - s.last) end
+    return text
+end
+
+R.Icons = {nemesis = "Interface\\Icons\\Ability_Creature_Cursed_02", rival = "Interface\\Icons\\Ability_DualWield",
+    revenge = "Interface\\Icons\\Ability_Warrior_Revenge"}
+-- Banner name colour: palette keys.
+R.BannerColors = {nemesis = "dangerText", rival = "gold", revenge = "accentBlue"}
+
+-- Alerts for a known opponent a scan newly sighted. The kind is decided at the first sighting; the alert waits
+-- for the end of combat and is dropped when the player is gone by then.
+R.COOLDOWN = 300
+R.alerted = {}
+
+-- The first switched-on kind that applies: "nemesis", "rival", "revenge" or nil.
+function R.AlertKind(e, db)
+    local s = e.rivalry
+    if not s then return nil end
+    if s.nemesis and db.rivalNemesis then return "nemesis" end
+    if s.rival and db.rivalRival then return "rival" end
+    if s.outcome == "D" and db.rivalRevenge then return "revenge" end
+    return nil
+end
+
+function R.Alerts(app, now, combat)
+    local available = api() ~= nil
+    for _, e in pairs(app.enemies) do
+        if e.rivalFresh then
+            e.rivalFresh = nil
+            e.rivalPending = available and R.AlertKind(e, app.db) or nil
+        end
+        local kind = e.rivalPending
+        if kind then
+            if not available or not L.Present(e, now) then
+                e.rivalPending = nil
+            elseif e.visible and not combat then
+                e.rivalPending = nil
+                local last = R.alerted[e.key]
+                if not last or now - last >= R.COOLDOWN then
+                    for key, at in pairs(R.alerted) do
+                        if now - at >= R.COOLDOWN then R.alerted[key] = nil end
+                    end
+                    R.alerted[e.key] = now
+                    app:Alert({kind = "rival", mark = kind, name = e.name, class = e.class, standing = e.rivalry})
+                end
+            end
+        end
+    end
 end
 
 -- Opens the opponent's profile in the other addon. False when that is not possible, so the caller can

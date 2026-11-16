@@ -12,6 +12,7 @@ local defaults = {
     targetColor={1,.61,.27}, stealthColor={.73,.50,1},
     listMode="auto", listRows=8, listWidth=340, listScale=1, listHold=60,
     listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, listLocked=false, historyEnabled=true, rivalList=true,
+    rivalNemesis=true, rivalRival=true, rivalRevenge=true, rivalSound=true, rivalSoundID="rival", rivalChannel="Master",
 }
 L.Defaults = defaults
 L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
@@ -21,6 +22,7 @@ L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
     listX={-4000,4000},listY={-1500,1500},customSoundNextID={1,1000000}}
 local choices={font={standard=true,comic=true,epic=true,heavy=true},listMode={auto=true,always=true,manual=true},
     targetChannel={Master=true,SFX=true,Dialog=true},stealthChannel={Master=true,SFX=true,Dialog=true},
+    rivalChannel={Master=true,SFX=true,Dialog=true},
     groupNotify={off=true,seen=true,target=true},
     -- CENTER is the saved form before 0.2.0; the display converts it to TOPLEFT.
     listAnchor={CENTER=true,TOPRIGHT=true,TOPLEFT=true}}
@@ -115,7 +117,9 @@ end
 function L.Banners(entries, event, now, duration)
     local out={}
     for _,v in ipairs(entries) do if v.expires>now then out[#out+1]=v end end
-    event=L.Copy(event); event.expires=now+duration; event.priority=event.kind=="stealth" and 2 or 1
+    event=L.Copy(event); event.expires=now+duration; event.priority=event.kind=="stealth" and 3 or event.kind=="target" and 2 or 1
+    -- A known nemesis or rival stands above same-kind banners of unknown enemies.
+    if event.kind~="rival" and (event.mark=="nemesis" or event.mark=="rival") then event.priority=event.priority+.5 end
     out[#out+1]=event
     table.sort(out,function(a,b) if a.priority~=b.priority then return a.priority>b.priority end return a.expires>b.expires end)
     -- Bound summaries as well as visible rows during an extreme event burst.
