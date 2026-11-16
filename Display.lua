@@ -179,6 +179,10 @@ local function rowTooltip(row)
     if e.stealthAt then
         GameTooltip:AddLine((NS.Labels[e.spell] or NS.Labels.stealth) .. " · " .. math.floor(A.Clock() - e.stealthAt) .. " s")
     end
+    for _, line in ipairs(NS.Rivalry.TooltipLines(e, A.Epoch())) do
+        local r, g, b = T.PaletteColor(line.kind == "rival" and "chipOnText" or "muted")
+        GameTooltip:AddLine(line.text, r, g, b)
+    end
     GameTooltip:Show()
 end
 
@@ -219,6 +223,58 @@ local function createBanners()
     D.summary.text = T.Text(D.summary, "", "GameFontHighlightSmall", "gold")
     D.summary.text:SetPoint("CENTER")
     D.summary:Hide()
+end
+
+-- Private-history marks inside a row: an edge bar, a tag and the kill/death balance on the name line.
+-- They sit on the row and change nothing of its size, position or click area.
+local NO_MARK = "|"
+local TAG_HEIGHT, TAG_PAD, MARK_GAP, MARK_RIGHT = 14, 10, 6, 8
+local function createMark(row)
+    row.markBar = row:CreateTexture(nil, "ARTWORK", nil, 1)
+    row.markBar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0); row.markBar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+    row.markBar:SetWidth(3)
+    row.tagBorder = row:CreateTexture(nil, "ARTWORK", nil, 1)
+    row.tagBg = row:CreateTexture(nil, "ARTWORK", nil, 2)
+    row.tagBg:SetPoint("TOPLEFT", row.tagBorder, "TOPLEFT", 1, -1); row.tagBg:SetPoint("BOTTOMRIGHT", row.tagBorder, "BOTTOMRIGHT", -1, 1)
+    row.tagText = T.Text(row, "", "GameFontHighlightSmall")
+    row.tagText:SetJustifyV("MIDDLE"); row.tagText:SetPoint("CENTER", row.tagBorder, "CENTER", 0, 0)
+    row.balance = T.Text(row, "", "GameFontHighlightSmall")
+    row.balance:SetPoint("TOPRIGHT", row, "TOPRIGHT", -MARK_RIGHT, -6)
+    T.Tint(row.balance, "SetTextColor", "textSoft")
+    for _, part in ipairs({row.markBar, row.tagBorder, row.tagBg, row.tagText, row.balance}) do part:Hide() end
+    row.rivalKey = NO_MARK
+end
+
+-- Brings the marks of a row up to date; nothing is touched while mark and balance stay as they were.
+local function applyMark(row, e)
+    local R = NS.Rivalry
+    local mark, balance = R.Mark(e), R.Balance(e)
+    local key = (mark or "") .. "|" .. (balance or "")
+    if row.rivalKey == key or not D.rowWidth then return end
+    row.rivalKey = key
+    local colors = mark and R.Colors[mark]
+    row.markBar:SetShown(colors ~= nil); row.tagBorder:SetShown(colors ~= nil)
+    row.tagBg:SetShown(colors ~= nil); row.tagText:SetShown(colors ~= nil)
+    row.balance:SetShown(balance ~= nil)
+    local used, balanceWidth, tagWidth = 0, 0, 0
+    if balance then
+        setText(row.balance, balance)
+        balanceWidth = math.ceil(row.balance:GetStringWidth()); used = balanceWidth
+    end
+    if colors then
+        T.Tint(row.markBar, "SetColorTexture", colors.edge); T.Tint(row.tagBorder, "SetColorTexture", colors.edge)
+        T.Tint(row.tagBg, "SetColorTexture", colors.bg); T.Tint(row.tagText, "SetTextColor", colors.text)
+        setText(row.tagText, R.Tag(mark))
+        tagWidth = math.ceil(row.tagText:GetStringWidth()) + TAG_PAD
+        row.tagBorder:ClearAllPoints()
+        row.tagBorder:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(MARK_RIGHT + balanceWidth + (balance and MARK_GAP or 0)), -3)
+        row.tagBorder:SetSize(tagWidth, TAG_HEIGHT)
+        used = used + tagWidth + (balance and MARK_GAP or 0)
+    end
+    -- The name is cut off before it reaches the tag and the balance.
+    local base = D.rowWidth - 72
+    row.name:SetWordWrap(used == 0)
+    row.name:SetWidth(used == 0 and base or math.max(20, base - used - MARK_GAP))
 end
 
 local function createList()
@@ -280,8 +336,9 @@ local function createList()
         row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 6, 0)
         row.name = T.Text(row, "", "GameFontHighlight"); row.name:SetPoint("TOPLEFT", 36, -4)
         row.status = T.Text(row, "", "GameFontHighlightSmall", "muted"); row.status:SetPoint("TOPLEFT", 36, -22)
+        createMark(row)
         row:RegisterForClicks("RightButtonUp")
-        row:SetScript("OnClick", function() if row.enemy then NS.SettingsUI.Details(row.enemy.name) end end)
+        row:SetScript("OnClick", function() if row.enemy then NS.Rivalry.RightClick(row.enemy) end end)
         row:SetScript("OnEnter", function() rowTooltip(row) end)
         row:SetScript("OnLeave", hideTooltip)
         D.listFrames[i] = row
@@ -327,7 +384,7 @@ function D.CreateClicks()
             -- so an up-only button can silently do nothing.
             b:RegisterForClicks("AnyUp", "AnyDown")
             b:SetScript("PostClick", function(self, button, down)
-                if button == "RightButton" and not down and self.enemy then NS.SettingsUI.Details(self.enemy.name) end
+                if button == "RightButton" and not down and self.enemy then NS.Rivalry.RightClick(self.enemy) end
             end)
             b:SetScript("OnEnter", D.listFrames[i]:GetScript("OnEnter"))
             b:SetScript("OnLeave", D.listFrames[i]:GetScript("OnLeave"))
@@ -494,6 +551,7 @@ local function applyRows(top, width)
     for i, row in ipairs(D.listFrames) do
         row:ClearAllPoints(); row:SetPoint("TOPLEFT", 12, -top - (i - 1) * STEP); row:SetWidth(width - 24)
         row.name:SetWidth(width - 72); row.status:SetWidth(width - 72)
+        if row.rivalKey ~= NO_MARK then row.rivalKey = nil end
     end
     D.status:SetWidth(width - 24)
     D.empty:ClearAllPoints(); D.empty:SetPoint("TOPLEFT", 16, -top - 2); D.empty:SetSize(width - 32, EMPTY - 4)
@@ -554,6 +612,7 @@ function D.RefreshList()
             end
             T.SetTexture(row.icon, T.ClassIcon(e.class))
             row.icon:SetAlpha(present and 1 or .5)
+            applyMark(row, e)
         end
     end
 

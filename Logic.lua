@@ -11,7 +11,7 @@ local defaults = {
     bannerScale=1, font="standard", fontSize=20,
     targetColor={1,.61,.27}, stealthColor={.73,.50,1},
     listMode="auto", listRows=8, listWidth=340, listScale=1, listHold=60,
-    listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, listLocked=false, historyEnabled=true,
+    listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, listLocked=false, historyEnabled=true, rivalList=true,
 }
 L.Defaults = defaults
 L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
@@ -102,8 +102,11 @@ function L.Rows(enemies, now, hold)
         if v.visible and v.stealthAt and now-v.stealthAt<=10 then return 2 end
         return 3
     end
+    -- The scan stores the private-history mark on the record; nemesis, then rival, then everyone else.
+    local function markOrder(v) return v.mark=="nemesis" and 1 or v.mark=="rival" and 2 or 3 end
     table.sort(out,function(a,b)
         local x,y=rank(a),rank(b); if x~=y then return x<y end
+        local m,o=markOrder(a),markOrder(b); if m~=o then return m<o end
         if a.lastSeen~=b.lastSeen then return a.lastSeen>b.lastSeen end
         return a.name<b.name
     end)

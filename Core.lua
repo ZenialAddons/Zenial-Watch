@@ -134,6 +134,7 @@ function App:Scan(quiet)
     for key, t in pairs(self.casts) do
         if now - t > 2 then self.casts[key] = nil end
     end
+    NS.Rivalry.Refresh(self.enemies)
     S.Tick(now)
     if not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
 end
@@ -288,6 +289,25 @@ SlashCmdList.ZENIALWATCH = function(command)
     elseif command == "debug" then NS.SettingsUI.Open("diagnostics")
     else NS.SettingsUI.Toggle() end
 end
+
+-- Read-only query for other addons: how this client knows a player by full name.
+-- Returns "visible" | "shared" (only the group saw him) | "near" | "past", and the seconds since; nil if unknown.
+local function sighting(name)
+    if type(name) ~= "string" or not App.db or not App.active then return nil end
+    local wanted, now = name:lower(), A.Clock()
+    for _, e in pairs(App.enemies) do
+        if type(e.name) == "string" and e.name:lower() == wanted then
+            if e.visible then return "visible", 0 end
+            local age = math.floor(now - e.lastSeen)
+            if e.sharedAt == e.lastSeen then return "shared", age end
+            return L.Present(e, now) and "near" or "past", age
+        end
+    end
+end
+_G.ZenialWatchAPI = {version = 1, Sighting = function(name)
+    local ok, state, age = pcall(sighting, name)
+    if ok then return state, age end
+end}
 
 _G.ZenialAddonPanels = _G.ZenialAddonPanels or {}
 _G.ZenialAddonPanels.ZenialWatch = {apiVersion = 1, CreatePanel = function(parent)

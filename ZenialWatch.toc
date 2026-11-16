@@ -11,6 +11,7 @@
 Locale.lua
 Logic.lua
 Adapter.lua
+Rivalry.lua
 History.lua
 Sounds.lua
 Theme.lua
