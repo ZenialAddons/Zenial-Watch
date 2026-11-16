@@ -27,7 +27,7 @@ function S.Library()
 end
 function S.Catalog(db)
     local result={{"target",tr("Target · Doppelton","Target · double tone")},{"stealth",tr("Stealth · Dreiton","Stealth · triple tone")},
-        {"rival",tr("Rivale · Platzhalter","Rival · placeholder")}}
+        {"rival",tr("Rivale · Fight","Rival · Fight")}}
     for _,e in ipairs(db.customSounds or {}) do result[#result+1]={e.id,e.name} end
     local lib=S.Library()
     if lib then
@@ -39,7 +39,8 @@ function S.Catalog(db)
     return result
 end
 function S.Path(db,id)
-    if id=="target" or id=="stealth" or id=="rival" then return "Interface\\AddOns\\"..addonName.."\\Media\\"..id..".wav" end
+    if id=="target" or id=="stealth" then return "Interface\\AddOns\\"..addonName.."\\Media\\"..id..".wav" end
+    if id=="rival" then return "Interface\\AddOns\\"..addonName.."\\Media\\rival.mp3" end
     for _,e in ipairs(db.customSounds or {}) do if e.id==id then return "Interface\\ZenialSounds\\"..e.file end end
     if type(id)=="string" and id:sub(1,4)=="lsm:" then
         local lib=S.Library(); if lib then local ok,path=pcall(lib.Fetch,lib,"sound",id:sub(5),true); if ok and type(path)=="string" then return path end end
