@@ -12,6 +12,7 @@ NS.Labels = {
     preview = tr("VORSCHAU", "PREVIEW"),
     lastSeen = tr("Zuletzt gesehen", "Last seen"),
     outOfSight = tr("Außer Sicht", "Out of sight"),
+    shared = tr("Von der Gruppe gemeldet", "Reported by the group"),
     unknown = tr("Ziel unbekannt", "Target unknown"),
 }
 function NS.EventText(event)

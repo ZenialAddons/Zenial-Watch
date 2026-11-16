@@ -19,6 +19,7 @@ Display.lua
 SettingsUI.lua
 ConfigWizard.lua
 Setup.lua
+Share.lua
 Core.lua
 Launcher.lua
 LauncherSpec.lua

@@ -22,6 +22,8 @@ U.Fonts = {{"standard", tr("Standard", "Standard")}, {"comic", tr("Comic", "Comi
     {"heavy", tr("Kräftig", "Heavy")}}
 U.ListModes = {{"auto", tr("Automatisch bei Gegnern", "Automatically with enemies")}, {"always", tr("Immer sichtbar", "Always visible")},
     {"manual", tr("Manuell öffnen", "Open manually")}}
+U.NotifyModes = {{"off", tr("Aus", "Off")}, {"seen", tr("Jeden erkannten Gegner", "Every detected enemy")},
+    {"target", tr("Nur Gegner, die mich anvisieren", "Only enemies targeting me")}}
 U.Specs = {
     general = {
         check("enabled", "Watch aktivieren", "Enable Watch"),
@@ -41,6 +43,7 @@ U.Specs = {
         check("stealthGraphics", "Stealth-Banner anzeigen", "Show stealth banners"),
         check("targetChat", "Target im eigenen Chat", "Target in local chat"),
         check("stealthChat", "Stealth im eigenen Chat", "Stealth in local chat"),
+        select("groupNotify", "Im Gruppenchat melden", "Announce in group chat", U.NotifyModes),
     },
     display = {
         check("locked", "Banner sperren (entsperrt: Anker zum Verschieben)", "Lock banners (unlocked: anchors to drag)"),
@@ -270,6 +273,10 @@ function U.DiagnosticText()
         tr("Target-Ereignisse: ", "Target events: ") .. app.counts.target,
         tr("Stealth-Ereignisse: ", "Stealth events: ") .. app.counts.stealth,
         tr("Geschützte Antworten ausgelassen: ", "Protected responses skipped: ") .. A.restricted,
+        tr("Gruppe: ", "Group: ") .. NS.Share.sent .. tr(" gesendet · ", " sent · ") .. NS.Share.refused
+            .. tr(" vom Client abgewiesen · ", " refused by the client · ") .. NS.Share.received
+            .. tr(" empfangen · ", " received · ") .. NS.Share.rejected .. tr(" abgelehnt · ", " rejected · ")
+            .. NS.Share.lines .. tr(" Chatzeilen", " chat lines"),
         tr("Nicht verfügbare Events: ", "Unavailable events: ")
             .. (#app.missingEvents == 0 and tr("Keine", "None") or table.concat(app.missingEvents, ", ")),
         NS.Sounds.error or "",

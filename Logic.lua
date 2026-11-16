@@ -4,7 +4,7 @@ local defaults = {
     schema=1, enabled=true, world=true, battleground=false, arena=false,
     targetEnabled=true, stealthEnabled=true, rogue=true, druid=true,
     targetCombat=false, stealthCombat=true, targetGraphics=true, stealthGraphics=true,
-    targetSound=true, stealthSound=true, targetChat=false, stealthChat=false,
+    targetSound=true, stealthSound=true, targetChat=false, stealthChat=false, groupNotify="off",
     repeatSeconds=10, duration=4, soundPause=1, targetChannel="Master", stealthChannel="Master",
     targetSoundID="target", stealthSoundID="stealth", customSounds={}, customSoundNextID=1,
     separate=false, x=0, y=180, targetX=0, targetY=180, stealthX=0, stealthY=240,
@@ -21,6 +21,7 @@ L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
     listX={-4000,4000},listY={-1500,1500},customSoundNextID={1,1000000}}
 local choices={font={standard=true,comic=true,epic=true,heavy=true},listMode={auto=true,always=true,manual=true},
     targetChannel={Master=true,SFX=true,Dialog=true},stealthChannel={Master=true,SFX=true,Dialog=true},
+    groupNotify={off=true,seen=true,target=true},
     -- CENTER is the saved form before 0.2.0; the display converts it to TOPLEFT.
     listAnchor={CENTER=true,TOPRIGHT=true,TOPLEFT=true}}
 function L.Copy(value)

@@ -161,6 +161,9 @@ local function rowTooltip(row)
     GameTooltip:SetText(e.name)
     if not e.visible then
         GameTooltip:AddLine(tr("Zuletzt gesehen: ", "Last seen: ") .. math.floor(A.Clock() - e.lastSeen) .. " s")
+        if e.sharedBy and e.sharedBy ~= "?" and e.sharedAt == e.lastSeen then
+            GameTooltip:AddLine(tr("Gemeldet von ", "Reported by ") .. e.sharedBy)
+        end
     end
     local class = className(e.class)
     if class or e.level then
@@ -464,7 +467,9 @@ end
 
 local function rowStatus(e, now)
     if not e.visible then
-        return (L.Present(e, now) and NS.Labels.outOfSight or NS.Labels.lastSeen) .. " · " .. math.floor(now - e.lastSeen) .. " s"
+        local label = not L.Present(e, now) and NS.Labels.lastSeen
+            or e.sharedAt == e.lastSeen and NS.Labels.shared or NS.Labels.outOfSight
+        return label .. " · " .. math.floor(now - e.lastSeen) .. " s"
     end
     if e.target == true then return NS.Labels.target end
     if e.stealthAt and now - e.stealthAt <= 10 then return tr("Stealth beobachtet", "Stealth observed") end

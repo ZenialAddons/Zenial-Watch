@@ -1,5 +1,5 @@
 local addonName, NS = ...
-local A, L, H, D = NS.Adapter, NS.Logic, NS.History, NS.Display
+local A, L, H, D, S = NS.Adapter, NS.Logic, NS.History, NS.Display, NS.Share
 
 local App = {enemies = {}, targetStates = {}, bindings = {}, casts = {}, plates = {}, group = {}, status = "", active = false,
     limited = false, counts = {target = 0, stealth = 0}, views = {}, historyVersion = 0}
@@ -114,9 +114,13 @@ function App:Scan(quiet)
         -- for this login even after an enemy's grey list row expires.
         local e = self.enemies[key] or L.Copy(self.targetStates[key]) or {}
         self.enemies[key] = e
+        -- Class and level a group member reported give way to what this client reads.
+        if e.borrowed then e.class, e.level, e.borrowed = nil, nil, nil end
         for k, v in pairs(sample.info) do e[k] = v end
-        e.visible = true; e.lastSeen = now
+        local fresh = not e.ownSeen or now - e.ownSeen > L.NearSeconds
+        e.visible = true; e.lastSeen = now; e.ownSeen = now
         local record, alert = L.Target(e, sample.target, combat, self.db, now)
+        S.Notify(e, fresh, record, sample.target == true, now)
         self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert}
         if record then self:Event("target", e, nil, alert)
         elseif alert then self:Alert({kind = "target", name = e.name, class = e.class}) end
@@ -130,6 +134,7 @@ function App:Scan(quiet)
     for key, t in pairs(self.casts) do
         if now - t > 2 then self.casts[key] = nil end
     end
+    S.Tick(now)
     if not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
 end
 
@@ -158,6 +163,7 @@ function App:Cast(unit, castGUID, spellID)
     self.casts[stamp] = now
     local e = self.enemies[info.key] or L.Copy(info)
     self.enemies[info.key] = e
+    if e.borrowed then e.class, e.level, e.borrowed = info.class, info.level, nil end
     e.lastSeen = e.lastSeen or now; e.stealthAt = now; e.spell = spell
     if A.Enemy(unit) then e.visible = true; e.unit = unit; e.lastSeen = now end
     self:Event("stealth", e, spell,
@@ -174,7 +180,7 @@ function App:Initialize()
     -- Age and size limits are enforced here and at logout; recording keeps the size limit in between.
     H.Prune(self.history, A.Epoch())
     self.historyVersion = self.historyVersion + 1
-    D.Initialize(); NS.Setup.Initialize(fresh)
+    D.Initialize(); S.Initialize(); NS.Setup.Initialize(fresh)
     self:Scan(true); D.Refresh()
 end
 
@@ -182,7 +188,8 @@ local driver = CreateFrame("Frame")
 NS.Driver = driver
 local events = {"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_TARGET_CHANGED",
     "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
-    "UNIT_TARGET", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CVAR_UPDATE", "PLAYER_LOGOUT"}
+    "UNIT_TARGET", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "CVAR_UPDATE", "PLAYER_LOGOUT",
+    "CHAT_MSG_ADDON"}
 App.missingEvents = {}
 for _, event in ipairs(events) do
     if not pcall(driver.RegisterEvent, driver, event) then
@@ -205,6 +212,7 @@ end
 
 local handlers = {}
 function handlers.UNIT_SPELLCAST_SUCCEEDED(...) App:Cast(...) end
+function handlers.CHAT_MSG_ADDON(...) S.Receive(...) end
 function handlers.NAME_PLATE_UNIT_ADDED(first)
     local unit = unitToken(first)
     if unit then App.plates[unit] = true; App.bindings[unit] = nil end
