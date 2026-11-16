@@ -11,6 +11,7 @@ NS.Labels = {
     prowl = tr("Schleichen aktiviert", "Used Prowl"),
     preview = tr("VORSCHAU", "PREVIEW"),
     lastSeen = tr("Zuletzt gesehen", "Last seen"),
+    outOfSight = tr("Außer Sicht", "Out of sight"),
     unknown = tr("Ziel unbekannt", "Target unknown"),
 }
 function NS.EventText(event)

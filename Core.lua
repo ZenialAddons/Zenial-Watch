@@ -1,18 +1,26 @@
 local addonName, NS = ...
 local A, L, H, D = NS.Adapter, NS.Logic, NS.History, NS.Display
 
-local App = {enemies = {}, targetStates = {}, bindings = {}, casts = {}, plates = {}, status = "", active = false,
+local App = {enemies = {}, targetStates = {}, bindings = {}, casts = {}, plates = {}, group = {}, status = "", active = false,
     limited = false, counts = {target = 0, stealth = 0}, views = {}, historyVersion = 0}
 NS.App = App
 
 -- Unit tokens that can show an enemy player. Nameplate tokens are followed through their events;
 -- a sweep over all of them every few seconds covers reloads and missed events.
-local FIXED = {"target", "focus", "mouseover", "arena1", "arena2", "arena3", "arena4", "arena5"}
+-- The "…target" tokens reach enemies without a nameplate, for example behind the camera.
+local FIXED = {"target", "focus", "mouseover", "targettarget", "focustarget", "pettarget",
+    "arena1", "arena2", "arena3", "arena4", "arena5"}
 local FIXED_SET = {}
 for _, unit in ipairs(FIXED) do FIXED_SET[unit] = true end
 local PLATES = {}
 for i = 1, 40 do PLATES[i] = "nameplate" .. i end
+-- What group members aim at: member token -> its target token.
+local GROUP = {}
+for i = 1, 4 do GROUP["party" .. i] = "party" .. i .. "target" end
+for i = 1, 40 do GROUP["raid" .. i] = "raid" .. i .. "target" end
 local SWEEP_SECONDS = 2
+-- A cast can arrive after its nameplate is gone; for this long the token still stands for its last enemy.
+local GONE_SECONDS = 1.5
 
 function App:Changed()
     local setup = self.db.setup
@@ -45,6 +53,9 @@ function App:Sweep(now)
     for i = 1, #PLATES do
         local unit = PLATES[i]
         self.plates[unit] = A.Call(UnitExists, unit) == true or nil
+    end
+    for _, unit in pairs(GROUP) do
+        self.group[unit] = A.Call(UnitExists, unit) == true or nil
     end
     self.sweptAt = now
 end
@@ -79,7 +90,7 @@ function App:Scan(quiet)
     self.active, self.status, self.limited = active, status, limited == true
     if not active then
         if next(self.enemies) or next(self.bindings) or next(self.casts) then
-            self.enemies, self.bindings, self.casts = {}, {}, {}
+            self.enemies, self.bindings, self.casts, self.group = {}, {}, {}, {}
             changed = true
         end
         -- Nothing to track here: the display only needs to hear about the transition.
@@ -95,6 +106,7 @@ function App:Scan(quiet)
         if not binding.removedAt then self:Sample(unit, now, visited, samples) end
     end
     for unit in pairs(self.plates) do self:Sample(unit, now, visited, samples) end
+    for unit in pairs(self.group) do self:Sample(unit, now, visited, samples) end
 
     for _, e in pairs(self.enemies) do e.visible = false; e.unit = nil; e.target = nil end
     for key, sample in pairs(samples) do
@@ -113,7 +125,7 @@ function App:Scan(quiet)
         if not e.visible and now - e.lastSeen > self.db.listHold then self.enemies[key] = nil end
     end
     for unit, b in pairs(self.bindings) do
-        if b.removedAt and now - b.removedAt > 1 then self.bindings[unit] = nil end
+        if b.removedAt and now - b.removedAt > GONE_SECONDS then self.bindings[unit] = nil end
     end
     for key, t in pairs(self.casts) do
         if now - t > 2 then self.casts[key] = nil end
@@ -131,7 +143,7 @@ function App:Cast(unit, castGUID, spellID)
     if not info then
         local b = self.bindings[unit]
         -- A public existing but unreadable/friendly unit is not the old disappeared enemy.
-        if A.Call(UnitExists, unit) ~= false or not b or now - b.lastValid > .25 then return end
+        if A.Call(UnitExists, unit) ~= false or not b or now - b.lastValid > GONE_SECONDS then return end
         info = b.info
     end
     local binding = self.bindings[unit]
@@ -210,7 +222,11 @@ function handlers.UNIT_TARGET(first)
     -- Fires for every unit the client knows; only tokens Watch reads can change its picture.
     -- Anything it misses is picked up by the next periodic scan.
     local unit = unitToken(first)
-    if unit and (FIXED_SET[unit] or App.bindings[unit] or App.plates[unit]) then App:Scan() end
+    if not unit then return end
+    -- A group member's new target is read by the next periodic scan; raids change targets constantly.
+    local aim = GROUP[unit]
+    if aim then App.group[aim] = true end
+    if FIXED_SET[unit] or App.bindings[unit] or App.plates[unit] then App:Scan() end
 end
 function handlers.PLAYER_TARGET_CHANGED() App:Scan() end
 handlers.PLAYER_FOCUS_CHANGED = handlers.PLAYER_TARGET_CHANGED

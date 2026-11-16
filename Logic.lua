@@ -84,15 +84,21 @@ L.Spells={ [1784]="stealth",[1785]="stealth",[1786]="stealth",[1787]="stealth",
 function L.SpellAllowed(spell, db)
     return spell=="prowl" and db.druid or ((spell=="stealth" or spell=="vanish") and db.rogue) or false
 end
+-- No unit token shows a player who stands behind the camera, so losing the token says little about
+-- where he is. For this long he counts as out of sight, after that as a past observation.
+L.NearSeconds=30
+function L.Present(enemy, now)
+    return enemy.visible==true or now-enemy.lastSeen<=L.NearSeconds
+end
 function L.Rows(enemies, now, hold)
     local out={}
     for _,v in pairs(enemies) do
         if v.visible or now-v.lastSeen<=hold then out[#out+1]=v end
     end
     local function rank(v)
-        if not v.visible then return 4 end
-        if v.target==true then return 1 end
-        if v.stealthAt and now-v.stealthAt<=10 then return 2 end
+        if not L.Present(v,now) then return 4 end
+        if v.visible and v.target==true then return 1 end
+        if v.visible and v.stealthAt and now-v.stealthAt<=10 then return 2 end
         return 3
     end
     table.sort(out,function(a,b)

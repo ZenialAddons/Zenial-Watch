@@ -80,8 +80,8 @@ function S.Initialize(fresh)
         v:Number(p,"bannerScale",tr("Bannergröße","Banner scale"),-142,.6,2,.1)
         v:Number(p,"duration",tr("Anzeigedauer (s)","Display duration (s)"),-214,1,15,1)
     end)
-    page("Deine Gegnerliste","Your enemy list","Die Liste ist ein eigener verschiebbarer Bereich und wächst mit der Zahl der Gegner. Nicht mehr erfasste Gegner bleiben kurz ausgegraut und zeigen eine vergangene Beobachtung.",
-        "The list has its own movable area and grows with the number of enemies. Unseen enemies briefly remain grey, showing a past observation.",function(v,p)
+    page("Deine Gegnerliste","Your enemy list","Die Liste ist ein eigener verschiebbarer Bereich und wächst mit der Zahl der Gegner. Gegner außer Sicht bleiben anklickbar und werden nach 30 Sekunden ausgegraut.",
+        "The list has its own movable area and grows with the number of enemies. Enemies out of sight stay clickable and turn grey after 30 seconds.",function(v,p)
         v:Dropdown(p,"listMode",0,0,552,U.ListModes)
         v:Number(p,"listRows",tr("Maximale Zeilen","Maximum rows"),-56,3,20,1)
         v:Number(p,"listWidth",tr("Listenbreite","List width"),-134,260,600,10)

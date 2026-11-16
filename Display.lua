@@ -389,7 +389,9 @@ function D.BindClicks()
     D.bound = {}
     for i, row in ipairs(D.listFrames) do
         local e, b = row.enemy, D.clicks[i]
-        if row:IsShown() and e and e.visible and e.name and L.Finite(row:GetLeft()) and L.Finite(row:GetTop()) then
+        -- Every listed enemy is bound, in sight or not: the macro targets by name and simply finds
+        -- nobody when the player has left.
+        if row:IsShown() and e and e.name and L.Finite(row:GetLeft()) and L.Finite(row:GetTop()) then
             cover(b, row, ratio, targetMacro(e.name))
             b.enemy = e
             D.bound[i] = {key = e.key, enemy = e}
@@ -461,7 +463,9 @@ local function statusNote(app, nameplates)
 end
 
 local function rowStatus(e, now)
-    if not e.visible then return NS.Labels.lastSeen .. " · " .. math.floor(now - e.lastSeen) .. " s" end
+    if not e.visible then
+        return (L.Present(e, now) and NS.Labels.outOfSight or NS.Labels.lastSeen) .. " · " .. math.floor(now - e.lastSeen) .. " s"
+    end
     if e.target == true then return NS.Labels.target end
     if e.stealthAt and now - e.stealthAt <= 10 then return tr("Stealth beobachtet", "Stealth observed") end
     return e.target == nil and NS.Labels.unknown or NS.Labels.notTarget
@@ -536,14 +540,15 @@ function D.RefreshList()
             local status = rowStatus(e, now)
             if row.unclickable then status = status .. tr(" · im Kampf nicht anklickbar", " · not clickable in combat") end
             setText(row.status, status)
-            row:SetAlpha(row.unclickable and .35 or e.visible and 1 or .5)
+            local present = L.Present(e, now)
+            row:SetAlpha(row.unclickable and .35 or present and 1 or .5)
             if e.visible and e.target == true then
                 row.status:SetTextColor(unpack(db.targetColor))
             else
                 T.Tint(row.status, "SetTextColor", "muted")
             end
             T.SetTexture(row.icon, T.ClassIcon(e.class))
-            row.icon:SetAlpha(e.visible and 1 or .5)
+            row.icon:SetAlpha(present and 1 or .5)
         end
     end
 

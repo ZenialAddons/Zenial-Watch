@@ -67,7 +67,11 @@ function A.Context(db)
     local limited=kind=="arena" or kind=="pvp"
     return true,limited and NS.Text("PvP: Erkennung kann eingeschränkt sein.","PvP: detection may be restricted.") or NS.Text("Sucht nach erreichbaren Gegnern.","Looking for accessible enemies."),limited
 end
-function A.Nameplates() return A.Call(GetCVarBool,"nameplateShowEnemies")==true end
+-- With "always show nameplates" off the client shows them only in combat, which leaves next to
+-- nothing to read. A client without that setting answers nil and is not reported as off.
+function A.Nameplates()
+    return A.Call(GetCVarBool,"nameplateShowEnemies")==true and A.Call(GetCVarBool,"nameplateShowAll")~=false
+end
 -- Nameplates are the earliest source this addon has, so their range decides how soon an enemy shows up.
 A.MaxNameplateRange=60
 function A.NameplateRange()
@@ -80,6 +84,8 @@ function A.RaiseNameplateRange()
 end
 function A.EnableNameplates()
     if A.Combat() then return false end
-    if type(SetCVar)=="function" then return pcall(SetCVar,"nameplateShowEnemies",1) end
-    return false
+    if type(SetCVar)~="function" then return false end
+    local done=pcall(SetCVar,"nameplateShowEnemies",1)
+    if A.Call(GetCVarBool,"nameplateShowAll")==false then done=pcall(SetCVar,"nameplateShowAll",1) and done end
+    return done
 end
