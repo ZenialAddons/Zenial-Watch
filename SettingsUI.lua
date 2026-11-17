@@ -22,26 +22,6 @@ U.ListModes = {{"auto", tr("Automatisch bei Gegnern", "Automatically with enemie
 U.NotifyModes = {{"off", tr("Aus", "Off")}, {"seen", tr("Jeden erkannten Gegner", "Every detected enemy")},
     {"target", tr("Nur Gegner, die mich anvisieren", "Only enemies targeting me")}}
 
--- Sound rows of the setup wizard (its helpers place the controls by coordinates).
-function U.SoundRows(v, p, y)
-    for _, kind in ipairs({"target", "stealth"}) do
-        local key = kind
-        v:Check(p, key .. "Sound", key == "target" and tr("Target-Sound", "Target sound") or tr("Stealth-Sound", "Stealth sound"), 0, y, nil, 135)
-        local dropdown = v:Dropdown(p, key .. "SoundID", 170, y, 280, NS.Sounds.Catalog(v.draft))
-        local listen = v:Button(p, tr("Anhören", "Listen"), 462, y, 90, function()
-            NS.Sounds.Play(NS.Setup.PreviewConfig(v.draft), key, A.Clock(), true)
-            if NS.Sounds.error then v:SetMessage(NS.Sounds.error) end
-        end)
-        v:AddUpdate(function()
-            local enabled = v.draft[key .. "Sound"]
-            dropdown:SetEnabled(enabled); listen:SetEnabled(enabled)
-        end)
-        y = y - 44
-    end
-    v:Number(p, "soundPause", tr("Gemeinsame Soundpause (s)", "Shared sound pause (s)"), y, 0, 10, .1)
-    return y - 74
-end
-
 -- Hint for an empty history list: filtered, recording off, or simply nothing recorded yet.
 function U.HistoryEmptyText(empty, query, filter)
     if not empty then return "" end
