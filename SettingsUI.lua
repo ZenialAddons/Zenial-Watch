@@ -86,23 +86,20 @@ end
 ---------------------------------------------------------------------------------------------------
 
 -- Every setting is read from and written to the live settings table; a changed setting goes through App:Changed.
--- Rows that only hold a state of the page (search, filter, new sound) refresh their page instead.
-local function context(page)
+-- Rows that only hold a state of the page (search, filter, new sound) are `silent` and refresh their page instead.
+local function context()
     return {
         tr = trans,
         default = function(key) return L.Defaults[key] end,
         read = function(key) return NS.App.db[key] end,
         write = function(key, value) NS.App.db[key] = value end,
-        changed = function(key)
-            if key ~= nil and L.Defaults[key] ~= nil then NS.App:Changed()
-            elseif page.refresh then page.refresh() end
-        end,
+        changed = function() NS.App:Changed() end,
     }
 end
 
 -- The form fills the page; the page rolls with it.
 local function newForm(page, view)
-    local form = Form.New(context(page), page.content, view.formWidth)
+    local form = Form.New(context(), page.content, view.formWidth)
     page.form = form
     page.refresh = function()
         form:Refresh()
@@ -334,9 +331,9 @@ function builders.sounds(page, view)
     slider(form, "soundPause", "Gemeinsame Soundpause (s)", "Shared sound pause (s)")
     form:Note({text = t("Eigene Dateien: Interface\\ZenialSounds\\ · WAV, OGG oder MP3. Nach neuen Dateien WoW neu starten.",
         "Custom files: Interface\\ZenialSounds\\ · WAV, OGG or MP3. Restart WoW after adding files.")})
-    form:Input({key = "soundName", label = t("Soundname", "Sound name"), maxLetters = 160,
+    form:Input({key = "soundName", label = t("Soundname", "Sound name"), maxLetters = 160, silent = true,
         get = function() return state.name end, set = function(value) state.name = value or "" end})
-    form:Input({key = "soundFile", label = t("Datei", "File"), maxLetters = 160,
+    form:Input({key = "soundFile", label = t("Datei", "File"), maxLetters = 160, silent = true,
         get = function() return state.file end, set = function(value) state.file = value or "" end,
         button = {text = t("Sound hinzufügen", "Add sound"), onClick = function()
             form:ReleaseInput()
@@ -368,18 +365,16 @@ function builders.history(page, view)
     local rows, empty = {}, nil
     local ROW_HEIGHT = 40
     -- Searching, filtering and paging change only what this page shows; the recording switch is a setting.
-    local settingChanged = form.ctx.changed
-    form.ctx.changed = function(key)
-        if key == "historyEnabled" then settingChanged(key) else page.refresh() end
-    end
+    local function show() page.refresh() end
 
     form:Card()
     toggle(form, "historyEnabled", "Ereignisse aufzeichnen", "Record events",
         {desc = t("7 Tage · maximal 1.000 Ereignisse je Charakter. Ausgabe und Aufzeichnung sind unabhängig.",
             "7 days · up to 1,000 events per character. Recording is independent of output.")})
-    form:Input({key = "historySearch", label = t("Spieler suchen", "Search players"), maxLetters = 160,
+    form:Input({key = "historySearch", label = t("Spieler suchen", "Search players"), maxLetters = 160, silent = true,
+        onChange = show,
         get = function() return state.query end, set = function(value) state.query = value or ""; state.page = 1 end})
-    form:Select({key = "historyFilter", label = t("Ereignisse", "Events"), default = "all",
+    form:Select({key = "historyFilter", label = t("Ereignisse", "Events"), default = "all", silent = true, onChange = show,
         options = {{"all", t("Alle Ereignisse", "All events")}, {"target", t("Target", "Target")}, {"stealth", t("Stealth", "Stealth")}},
         get = function() return state.filter end, set = function(value) state.filter = value; state.page = 1 end})
     -- The search follows the typing.
@@ -458,17 +453,17 @@ function builders.diagnostics(page, view)
     local edit
     form:Card(t("Kopierbare Diagnose", "Copyable diagnostics"), t("Text markieren und mit Strg+C kopieren.", "Select the text and copy with Ctrl+C."))
     form:Custom({height = 238,
-        build = function(frame)
+        build = function(frame, width)
             edit = CreateFrame("EditBox", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
             edit:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -4)
-            edit:SetSize(form.inner, 230); edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetFontObject("GameFontHighlightSmall")
+            edit:SetSize(width, 230); edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetFontObject("GameFontHighlightSmall")
             edit:SetMaxLetters(10000); edit:SetTextInsets(10, 10, 10, 10)
             T.StyleEditBox(edit)
             edit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
             page.edit = edit
         end,
-        refresh = function()
-            edit:SetWidth(form.inner)
+        refresh = function(frame, width)
+            edit:SetWidth(width)
             if not edit:HasFocus() then edit:SetText(U.DiagnosticText()) end
         end})
     form:Buttons({{text = t("Aktualisieren", "Refresh"), onClick = function() edit:SetText(U.DiagnosticText()) end}})
