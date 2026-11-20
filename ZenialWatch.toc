@@ -6,7 +6,7 @@
 ## Version: 0.6.0
 ## SavedVariables: ZenialWatchDB, ZenialWatchHistoryDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialWatch\Media\Icon.tga
-## X-License: MIT
+## X-License: All Rights Reserved
 
 Locale.lua
 Logic.lua
