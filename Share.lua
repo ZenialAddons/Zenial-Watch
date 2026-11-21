@@ -173,7 +173,6 @@ function S.Receive(prefix, message, channel, sender)
     local ownMap, ownZone = S.Area()
     if not (map ~= "" and map == ownMap or zone ~= "" and zone == ownZone) then return end
     local realm = A.Realm()
-    if not realm then return end
     if not S.SafeName(name) or name == A.FullName("player") then S.rejected = S.rejected + 1; return end
     local now, key = A.Clock(), realm .. "/" .. name
     age = tonumber(age)

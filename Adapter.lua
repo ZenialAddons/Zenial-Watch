@@ -25,14 +25,44 @@ function A.FullName(unit)
     -- A partial first name cannot identify a Forever player reliably.
     return nil
 end
--- The realm does not change during a session, so it is read once it is available.
+-- The realm does not change during a session. Forever may report it as "" (hotfix): the last real
+-- realm of this character is then taken from the history store (keyed by the stable player GUID), or from
+-- the only saved history scope of this character name. "" is used only if nothing is known.
+local function store()
+    local db=type(ZenialWatchHistoryDB)=="table" and ZenialWatchHistoryDB or nil
+    if db and type(db.realms)~="table" then db.realms={} end
+    return db
+end
 function A.Realm()
-    if not A.realm then A.realm=NS.Logic.Clean(A.Call(GetRealmName),64) end
-    return A.realm
+    if A.realm then return A.realm end
+    local api=NS.Logic.Clean(A.Call(GetRealmName),64)
+    local guid=NS.Logic.Clean(A.Call(UnitGUID,"player"),80)
+    local db=store()
+    if api then
+        if db and guid then db.realms[guid]=api end
+        A.realm=api; return api
+    end
+    local saved=db and guid and NS.Logic.Clean(db.realms[guid],64)
+    if saved then A.realm=saved; return saved end
+    local name=A.FullName("player")
+    if not name then return "" end
+    local found,count
+    for scope in pairs(db and type(db.characters)=="table" and db.characters or {}) do
+        if type(scope)=="string" then
+            local realm,who=scope:match("^(.-)/(.*)$")
+            if who==name and realm~="" then
+                if found~=realm then found=realm; count=(count or 0)+1 end
+            end
+        end
+    end
+    -- Only a known realm is kept for the session; an empty answer is asked again (the GUID may not be ready yet).
+    local realm=count==1 and found or ""
+    if realm~="" then A.realm=realm end
+    return realm
 end
 function A.Scope()
-    local name,realm=A.FullName("player"),A.Realm()
-    return name and realm and (realm.."/"..name) or nil
+    local name=A.FullName("player")
+    return name and (A.Realm().."/"..name) or nil
 end
 function A.Enemy(unit)
     if not A.Public(unit) or type(unit)~="string" then return nil end
@@ -42,7 +72,6 @@ function A.Enemy(unit)
     local _,class=A.Call(UnitClass,unit); class=NS.Logic.Clean(class,20)
     local level=A.Call(UnitLevel,unit); if not NS.Logic.Finite(level) or level<=0 then level=nil end
     local realm=A.Realm()
-    if not realm then return nil end
     -- Full names are unique within a Forever realm; intermittent GUID secrecy must
     -- not create a second encounter for the same player.
     return {key=realm.."/"..name,guid=guid,name=name,realm=realm,class=class,level=level,unit=unit}
