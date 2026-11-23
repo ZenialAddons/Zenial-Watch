@@ -192,6 +192,7 @@ function R.Alerts(app, now, combat)
                     end
                     R.alerted[e.key] = now
                     app:Alert({kind = "rival", mark = kind, name = e.name, class = e.class, standing = e.rivalry})
+                    app:ReportEnemy("watch.rival_detected", e, {mark = kind})
                 end
             end
         end

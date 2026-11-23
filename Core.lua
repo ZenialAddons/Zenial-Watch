@@ -29,7 +29,24 @@ function App:Changed()
     D.Refresh(); NS.SettingsUI.Refresh()
 end
 
-function App:Event(kind, enemy, spell, alert)
+-- Reports an occurrence to ZENIAL Community when it is loaded; stays silent without it, with another API
+-- version, or when Emit fails. Community is looked up at the moment of sending (no load-order dependency).
+function App:Report(eventType, payload)
+    local community = _G.ZenialCommunity
+    local events = type(community) == "table" and community.Events
+    if type(events) ~= "table" or events.API_VERSION ~= 1 or type(events.Emit) ~= "function" then return false end
+    local ok, accepted = pcall(events.Emit, "watch", eventType, payload)
+    return ok and accepted == true
+end
+
+-- Who aimed or hid: the GUID only separates repeats in Community and is never sent on.
+function App:ReportEnemy(eventType, enemy, payload)
+    payload.class = enemy.class
+    payload.enemyGuid = enemy.guid or enemy.key
+    return self:Report(eventType, payload)
+end
+
+function App:Event(kind, enemy, spell, alert, spellID)
     local e = {kind = kind, spell = spell, name = enemy.name, class = enemy.class, level = enemy.level,
         combat = A.Combat(), zone = L.Clean(A.Call(GetZoneText)) or "",
         -- Only the banner reads these two; the history copies fixed fields.
@@ -40,6 +57,13 @@ function App:Event(kind, enemy, spell, alert)
         self.historyVersion = self.historyVersion + 1
     end
     if alert then self:Alert(e) end
+    if kind == "target" then
+        -- The catalog knows only nemesis and rival here; a revenge mark is none.
+        local mark = (e.mark == "nemesis" or e.mark == "rival") and e.mark or "none"
+        self:ReportEnemy("watch.enemy_targets_me", enemy, {level = enemy.level or 0, mark = mark})
+    elseif kind == "stealth" then
+        self:ReportEnemy("watch.stealth_detected", enemy, {spell = spellID})
+    end
 end
 
 function App:Alert(e)
@@ -178,7 +202,7 @@ function App:Cast(unit, castGUID, spellID)
     e.lastSeen = e.lastSeen or now; e.stealthAt = now; e.spell = spell
     if A.Enemy(unit) then e.visible = true; e.unit = unit; e.lastSeen = now end
     self:Event("stealth", e, spell,
-        self.db.stealthEnabled and L.SpellAllowed(spell, self.db) and (not A.Combat() or self.db.stealthCombat))
+        self.db.stealthEnabled and L.SpellAllowed(spell, self.db) and (not A.Combat() or self.db.stealthCombat), spellID)
     D.RefreshList(); NS.SettingsUI.RefreshData()
 end
 
