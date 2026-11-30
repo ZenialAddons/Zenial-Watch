@@ -153,9 +153,13 @@ function App:Scan(quiet)
         e.visible = true; e.lastSeen = now; e.ownSeen = now
         if fresh then e.rivalFresh = true end
         NS.Rivalry.RefreshOne(e)
+        -- Unseen for longer than NearSeconds, the enemy counts as new again: his targeting warns once more.
+        -- Short token gaps stay protected, and the stamp survives list expiry in targetStates.
+        if not e.targetSeen or now - e.targetSeen > L.NearSeconds then e.confirmed, e.pending = nil, nil end
+        e.targetSeen = now
         local record, alert = L.Target(e, sample.target, combat, self.db, now)
         S.Notify(e, fresh, record, sample.target == true, now)
-        self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert}
+        self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert, targetSeen = e.targetSeen}
         if record then self:Event("target", e, nil, alert)
         elseif alert then
             self:Alert({kind = "target", name = e.name, class = e.class,
