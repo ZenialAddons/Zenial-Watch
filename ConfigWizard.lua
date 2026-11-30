@@ -188,10 +188,7 @@ function W.New(spec)
         self.heading, self.progress, self.close = window.title, window.subtitle, window.close
         window:SetNote(tr("Deine Auswahl wird mit „Fertig“ übernommen.", "Your choices are applied when you select Finish."))
         window:SelectPage("step")
-        local frame = self.frame
-        frame:RegisterEvent("DISPLAY_SIZE_CHANGED"); frame:RegisterEvent("UI_SCALE_CHANGED")
-        frame:SetScript("OnEvent", function() frame:SetScale(window:FitScale()) end)
-        frame:Hide()
+        self.frame:Hide()
     end
 
     -- The form of a step, built when it is needed (with the draft in place).
@@ -251,9 +248,18 @@ function W.New(spec)
         if self.store.complete and self.store.draft ~= nil then resume = true end
         self.draft = spec.sanitize(self.store.draft, spec.capture()); self.store.draft = self.draft
         queue.active = self
-        self:Fit()
-        self:Go(resume and math.min(#steps, self.store.step) or 1)
-        self.frame:Show(); return true
+        -- A failing step must not keep the queue blocked for every other wizard or stay "fitted" for good.
+        local ok, failure = pcall(function()
+            self:Fit()
+            self:Go(resume and math.min(#steps, self.store.step) or 1)
+            self.frame:Show()
+        end)
+        if not ok then
+            if queue.active == self then queue.active = nil end
+            self.fitted = nil
+            error(failure, 0)
+        end
+        return true
     end
 
     function view:Schedule()

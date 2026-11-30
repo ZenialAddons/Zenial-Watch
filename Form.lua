@@ -45,6 +45,7 @@ local TEXT_ON, TEXT_OFF = { "An", "On" }, { "Aus", "Off" }
 
 local VALUE_ROWS = { Toggle = true, Slider = true, Select = true, Segment = true, Color = true, Texts = true, Input = true }
 
+local spare = {} -- menus released by discarded forms, handed to the next form that opens one
 local active -- the form of this addon that currently shows a popup (one popup per addon at a time)
 
 local function theme() return private.Theme end
@@ -645,6 +646,17 @@ function Form:ClosePopups()
     if active == self then active = nil end
 end
 
+-- Hands the menu of this form back for the next one (frames cannot be destroyed); called when its page is dropped.
+function Form:Release()
+    self:ClosePopups()
+    local popup = self.popup
+    if popup then
+        popup.form = nil
+        self.popup = nil
+        spare[#spare + 1] = popup
+    end
+end
+
 -- Text of a select field: the chosen option, else the placeholder (spec.placeholder), else nothing.
 local function selectText(self, row)
     local text = optionText(self, row, self:Read(row))
@@ -685,36 +697,44 @@ end
 
 local function ensurePopup(self)
     if self.popup then return self.popup end
+    local reused = table.remove(spare)
+    if reused then reused.form = self; self.popup = reused; return reused end
     local T = theme()
     local root = UIParent or self.parent
     -- A transparent catcher below the popup: a click anywhere else closes the list.
+    local popup
+    local function popup_owner() return popup and popup.form end
     local blocker = CreateFrame("Frame", nil, root)
     blocker:SetAllPoints(root); blocker:SetFrameStrata("TOOLTIP"); blocker:EnableMouse(true)
-    blocker:SetScript("OnMouseDown", function() self:ClosePopups() end)
+    blocker:SetScript("OnMouseDown", function()
+        local owner = popup_owner()
+        if owner then owner:ClosePopups() end
+    end)
     blocker:Hide()
-    local popup = CreateFrame("Frame", nil, blocker, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    popup = CreateFrame("Frame", nil, blocker, BackdropTemplateMixin and "BackdropTemplate" or nil)
     popup:SetFrameStrata("TOOLTIP"); popup:SetFrameLevel(blocker:GetFrameLevel() + 5)
     popup:SetClampedToScreen(true); popup:EnableMouse(true); popup:EnableMouseWheel(true)
     T.StylePopup(popup)
-    popup.blocker, popup.rows = blocker, {}
+    popup.blocker, popup.rows, popup.form = blocker, {}, self
     for i = 1, POPUP_MAX do
         local button = T.Button(popup, "", SELECT_W - 8, POPUP_ROW, function(entry)
             local state = popup.state
             if not state then return end
             local row, id = state.row, entry.optionId
-            self:ClosePopups()
-            self:Commit(row, id)
+            local owner = popup.form
+            owner:ClosePopups()
+            owner:Commit(row, id)
         end, "ghost")
         button:SetPoint("TOPLEFT", popup, "TOPLEFT", 4, -4 - (i - 1) * POPUP_ROW)
         T.AlignButtonText(button, 8)
         popup.rows[i] = button
     end
     popup.bar = T.CreateScrollBar(popup, function(value)
-        if popup.state then popup.state.offset = math.floor(value + .5); renderPopup(self) end
+        if popup.state then popup.state.offset = math.floor(value + .5); renderPopup(popup.form) end
     end)
     popup.bar:SetPoint("TOPRIGHT", popup, "TOPRIGHT", -4, -4)
     popup:SetScript("OnMouseWheel", function(_, delta)
-        if popup.state then popup.state.offset = popup.state.offset - delta; renderPopup(self) end
+        if popup.state then popup.state.offset = popup.state.offset - delta; renderPopup(popup.form) end
     end)
     popup:Hide()
     self.popup = popup
@@ -728,6 +748,13 @@ local function openPopup(self, row)
     if active and active ~= self then active:ClosePopups() end
     active = self
     popup.state = { row = row, options = optionList(row), offset = 0, width = row.control:GetWidth() }
+    -- The menu hangs below UIParent, the field may live in a scaled window: the menu takes the scale of the field.
+    if popup.SetScale and row.control.GetEffectiveScale and UIParent and UIParent.GetEffectiveScale then
+        local fieldScale, rootScale = row.control:GetEffectiveScale(), UIParent:GetEffectiveScale()
+        if type(fieldScale) == "number" and type(rootScale) == "number" and fieldScale > 0 and rootScale > 0 then
+            popup:SetScale(fieldScale / rootScale)
+        end
+    end
     popup:ClearAllPoints()
     if row.spec.placement == "up" then
         popup:SetPoint("BOTTOMLEFT", row.control, "TOPLEFT", 0, 2)
@@ -1028,7 +1055,14 @@ function Form:Texts(spec)
         if self.refreshing then return end
         local key = row.heldKey
         row.heldKey = nil
-        self:Commit(row, splitLines(box:GetText(), spec.maxLines, spec.maxChars), key)
+        local lines = splitLines(box:GetText(), spec.maxLines, spec.maxChars)
+        local stored = self:Read(row, key)
+        if type(stored) == "table" and #stored == #lines then
+            local same = true
+            for i = 1, #lines do if stored[i] ~= lines[i] then same = false; break end end
+            if same then self:Update(row); return end
+        end
+        self:Commit(row, lines, key)
     end)
     row.update = function()
         refreshLabels(self, row)

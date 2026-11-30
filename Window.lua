@@ -813,7 +813,7 @@ function Window.New(spec, parent)
     local function discard(key)
         local page = pages[key]
         if not page then return end
-        if page.form then call(page.form, "ClosePopups") end
+        if page.form then call(page.form, "ClosePopups"); call(page.form, "Release") end
         pages[key] = nil
         page.region:Hide()
         if type(page.onHide) == "function" then page.onHide() end
@@ -979,6 +979,15 @@ function Window.New(spec, parent)
     if not embedded then
         frame:SetScale(view:FitScale())
         applyPosition()
+        -- A change of resolution or UI scale while the window is open fits it again (it is also fitted on every show).
+        if frame.RegisterEvent then
+            frame:RegisterEvent("DISPLAY_SIZE_CHANGED"); frame:RegisterEvent("UI_SCALE_CHANGED")
+            frame:SetScript("OnEvent", function()
+                if not frame:IsShown() then return end
+                frame:SetScale(view:FitScale())
+                if spec.position then applyPosition() end
+            end)
+        end
         frame:SetScript("OnDragStart", function(self) self:StartMoving() end)
         frame:SetScript("OnDragStop", function(self)
             self:StopMovingOrSizing()
@@ -1026,8 +1035,9 @@ function Window.New(spec, parent)
             if not grip.active or not finite(dy) then return end
             local scale = frame:GetScale()
             if not finite(scale) or scale <= 0 then scale = 1 end
-            frame:SetHeight(clampHeight(grip.startHeight + dy / scale))
-            view:Layout()
+            -- OnSizeChanged lays the window out when the height really changes.
+            local height = clampHeight(grip.startHeight + dy / scale)
+            if height ~= frame:GetHeight() then frame:SetHeight(height) end
         end
         function grip.End()
             if not grip.active then return end

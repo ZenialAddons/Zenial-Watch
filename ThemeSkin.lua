@@ -121,12 +121,9 @@ T.Edges, T.TintEdges = edges, tintEdges
 -- ---------------------------------------------------------------------------------------------
 -- Class colours (RAID_CLASS_COLORS / C_ClassColor, probed) -- nil when the class is not known
 -- ---------------------------------------------------------------------------------------------
-local classNames = { Krieger = "WARRIOR", Paladin = "PALADIN", ["Jäger"] = "HUNTER", Schurke = "ROGUE", Priester = "PRIEST",
-    Schamane = "SHAMAN", Magier = "MAGE", Hexenmeister = "WARLOCK", Druide = "DRUID" }
 function T.ClassColor(classFile, className)
-    local value = type(classFile) == "string" and classFile ~= "" and classFile or className
-    if type(value) ~= "string" or value == "" then return nil end
-    local token = classNames[value] or string.upper(value)
+    local token = T.ClassToken and T.ClassToken(classFile, className)
+    if not token then return nil end
     if type(C_ClassColor) == "table" and type(C_ClassColor.GetClassColor) == "function" then
         local ok, color = pcall(C_ClassColor.GetClassColor, token)
         if ok and type(color) == "table" then

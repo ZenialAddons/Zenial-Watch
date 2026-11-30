@@ -336,18 +336,28 @@ function T.UpdateRow(row,item)
     else row.zenialRowBackground:SetVertexColor(.22,.14,.075,.96) end
 end
 
-local classAliases={["Krieger"]="WARRIOR",["Paladin"]="PALADIN",["Jäger"]="HUNTER",["Schurke"]="ROGUE",["Priester"]="PRIEST",["Schamane"]="SHAMAN",["Magier"]="MAGE",["Hexenmeister"]="WARLOCK",["Druide"]="DRUID"}
+-- Class token from a classFile ("WARRIOR"); a localized class name is resolved only through the game's own
+-- name tables (reverse lookup), never through a fixed list of names in one language.
+function T.ClassToken(classFile,className)
+    if type(classFile)=="string" and classFile~="" then return string.upper(classFile) end
+    if type(className)~="string" or className=="" then return nil end
+    for _,names in ipairs({LOCALIZED_CLASS_NAMES_MALE or {},LOCALIZED_CLASS_NAMES_FEMALE or {}}) do
+        if type(names)=="table" then for token,name in pairs(names) do if name==className then return token end end end
+    end
+    local token=string.upper(className)
+    if type(RAID_CLASS_COLORS)=="table" and RAID_CLASS_COLORS[token] then return token end
+    return nil
+end
 function T.ClassIcon(classFile,className)
-    local value=type(classFile)=="string"and classFile~=""and classFile or className
-    if type(value)~="string" or value=="" then return nil end
-    local token=classAliases[value]or string.upper(value)
+    local token=T.ClassToken(classFile,className)
+    if not token then return nil end
     local coords=CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[token]
     return {atlas="groupfinder-icon-class-"..string.lower(token),file=coords and T.assets.classFallback or T.assets.neutralIcon,texCoord=coords}
 end
 
 function T.RoleIcon(role)
     local value=type(role)=="string" and string.upper(role) or ""
-    if value=="HEAL" or value=="HEILER" then value="HEALER" elseif value=="DPS" or value=="DD"or value=="DAMAGER" then value="DAMAGE" end
+    if value=="HEAL" then value="HEALER" elseif value=="DPS" or value=="DD"or value=="DAMAGER" then value="DAMAGE" end
     if value~="TANK" and value~="HEALER" and value~="DAMAGE" then return nil end
     return {atlas="groupfinder-icon-role-large-"..string.lower(value),file=T.assets.roleFallback}
 end
