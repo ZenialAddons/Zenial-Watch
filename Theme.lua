@@ -380,6 +380,4 @@ elseif addonName=="ZenialCrit" then
     private.Theme=T
 elseif addonName=="ZenialGunSound" then
     ZenialGunSound=ZenialGunSound or {}; ZenialGunSound.Theme=T
-elseif addonName=="ZenialDevLogger" then
-    ZenialDevLogger=ZenialDevLogger or {}; ZenialDevLogger.Theme=T
 end
