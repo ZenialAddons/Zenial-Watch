@@ -21,7 +21,7 @@ function S.PreviewConfig(draft)
 end
 function S.Busy()
     for _,v in ipairs(U.views) do if v.frame:IsVisible() then return true end end
-    for _,name in ipairs({"ZenialClassFramesWindow","ZenialCritSettings","ZenialGunSoundWindow","ZenialDevLoggerWindow","ZenialGunSoundDebugWindow"}) do
+    for _,name in ipairs({"ZenialClassFramesWindow","ZenialCritSettings","ZenialGunSoundWindow","ZenialGunSoundDebugWindow"}) do
         local window=_G[name];if window and window:IsVisible() then return true end
     end
     local community=_G.ZenialCommunity
