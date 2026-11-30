@@ -25,6 +25,7 @@
 --   K.Lines(text[, firstKey, restKey])            multi-line row text: first line bright, the lines below receding
 --   K.Facts(text)                                 multi-line facts: "Label: value" lines get a dimmed label
 --   K.ProgressBar(parent, opts)                   thin bar {width, height, tone}; :SetValue(current, maximum), :SetTone(tone)
+--   K.Sparkline(parent, opts)                     small history chart {bars = 30, width = 60, height = 14, tone}; :SetValues(list[, maximum]), :SetTone(tone)
 --   K.ItemSlot(parent[, size])                    item button; :SetItem{itemID, icon, count, quality}, :SetEmpty(), :SetOnClick(fn)
 --   K.Columns(width, minWidth, gap, maxColumns)   pure layout maths: columns, columnWidth
 local addonName, private = ...
@@ -454,6 +455,60 @@ function K.ProgressBar(parent, opts)
     end
     bar:SetTone(opts.tone or "gold")
     return bar
+end
+
+-- ---------------------------------------------------------------------------------------------
+-- Sparkline: `bars` vertical textures side by side, the last value on the right. opts = { bars = 30, width = 60,
+-- height = 14, tone = "gold" }. :SetValues(list[, maximum]) shows the last `bars` values scaled to the maximum (default
+-- the largest value; a value above 0 is at least 1 px high; an empty list hides every bar), :SetTone(tone).
+-- ---------------------------------------------------------------------------------------------
+local SPARK_TONES = { gold = "gold", warning = "warning", danger = "danger", success = "success", info = "accentBlue", dim = "dim" }
+function K.Sparkline(parent, opts)
+    opts = opts or {}
+    local count = math.max(1, math.floor(tonumber(opts.bars) or 30))
+    local width, height = opts.width or 60, opts.height or 14
+    local spark = CreateFrame("Frame", nil, parent)
+    spark:SetSize(width, height)
+    spark.zenialBars, spark.zenialHeight = {}, height
+    local barWidth = width / count
+    for index = 1, count do
+        local bar = spark:CreateTexture(nil, "ARTWORK")
+        bar:SetPoint("BOTTOMLEFT", spark, "BOTTOMLEFT", (index - 1) * barWidth, 0)
+        bar:SetSize(math.max(1, barWidth - (barWidth >= 3 and 1 or 0)), 1)
+        bar:Hide()
+        spark.zenialBars[index] = bar
+    end
+    function spark:SetTone(tone)
+        local key = SPARK_TONES[tone] and tone or "gold"
+        self.zenialTone = key
+        for _, bar in ipairs(self.zenialBars) do T.Tint(bar, "SetColorTexture", SPARK_TONES[key]) end
+    end
+    function spark:SetValues(list, maximum)
+        local bars = self.zenialBars
+        local values = type(list) == "table" and list or {}
+        local total = #values
+        local first = math.max(1, total - #bars + 1)
+        local top = tonumber(maximum)
+        if not top then
+            top = 0
+            for index = first, total do
+                local value = values[index]
+                if type(value) == "number" and value > top then top = value end
+            end
+        end
+        -- Bars fill from the left; with more values than bars the newest ones are shown.
+        for index, bar in ipairs(bars) do
+            local value = values[first + index - 1]
+            if type(value) ~= "number" or value <= 0 or top <= 0 then
+                bar:Hide()
+            else
+                bar:SetHeight(math.max(1, math.floor(self.zenialHeight * math.min(1, value / top) + .5)))
+                bar:Show()
+            end
+        end
+    end
+    spark:SetTone(opts.tone or "gold")
+    return spark
 end
 
 -- ---------------------------------------------------------------------------------------------
