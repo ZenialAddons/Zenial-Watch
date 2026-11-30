@@ -21,6 +21,10 @@ for i = 1, 40 do GROUP["raid" .. i] = "raid" .. i .. "target" end
 local SWEEP_SECONDS = 2
 -- A cast can arrive after its nameplate is gone; for this long the token still stands for its last enemy.
 local GONE_SECONDS = 1.5
+-- Unit events only mark the picture as outdated; the next frame scans once for any number of them,
+-- and never sooner than this after the previous scan, so a burst of events costs one scan.
+local EVENT_SCAN_GAP = .1
+local sinceScan = 0
 
 function App:Changed()
     local setup = self.db.setup
@@ -112,6 +116,7 @@ end
 -- `quiet`: the caller refreshes the display itself (it refreshes more than the list).
 function App:Scan(quiet)
     if not self.db then return end
+    App.scanPending, sinceScan = false, 0
     local active, status, limited = A.Context(self.db)
     local changed = active ~= self.active or status ~= self.status
     self.active, self.status, self.limited = active, status, limited == true
@@ -213,7 +218,7 @@ function App:Initialize()
     self.history = type(ZenialWatchHistoryDB) == "table" and ZenialWatchHistoryDB or {}
     ZenialWatchHistoryDB = self.history
     -- Age and size limits are enforced here and at logout; recording keeps the size limit in between.
-    H.Prune(self.history, A.Epoch())
+    H.Prune(self.history, A.Epoch(), A.Scope(), A.PlayerGUID())
     self.historyVersion = self.historyVersion + 1
     D.Initialize(); S.Initialize(); NS.Setup.Initialize(fresh)
     self:Scan(true); D.Refresh()
@@ -251,7 +256,7 @@ function handlers.CHAT_MSG_ADDON(...) S.Receive(...) end
 function handlers.NAME_PLATE_UNIT_ADDED(first)
     local unit = unitToken(first)
     if unit then App.plates[unit] = true; App.bindings[unit] = nil end
-    App:Scan()
+    App.scanPending = true
 end
 function handlers.NAME_PLATE_UNIT_REMOVED(first)
     local unit = unitToken(first)
@@ -259,7 +264,7 @@ function handlers.NAME_PLATE_UNIT_REMOVED(first)
         App.plates[unit] = nil
         if App.bindings[unit] then App.bindings[unit].removedAt = A.Clock() end
     end
-    App:Scan()
+    App.scanPending = true
 end
 function handlers.UNIT_TARGET(first)
     -- Fires for every unit the client knows; only tokens Watch reads can change its picture.
@@ -269,9 +274,9 @@ function handlers.UNIT_TARGET(first)
     -- A group member's new target is read by the next periodic scan; raids change targets constantly.
     local aim = GROUP[unit]
     if aim then App.group[aim] = true end
-    if FIXED_SET[unit] or App.bindings[unit] or App.plates[unit] then App:Scan() end
+    if FIXED_SET[unit] or App.bindings[unit] or App.plates[unit] then App.scanPending = true end
 end
-function handlers.PLAYER_TARGET_CHANGED() App:Scan() end
+function handlers.PLAYER_TARGET_CHANGED() App.scanPending = true end
 handlers.PLAYER_FOCUS_CHANGED = handlers.PLAYER_TARGET_CHANGED
 handlers.UPDATE_MOUSEOVER_UNIT = handlers.PLAYER_TARGET_CHANGED
 function handlers.PLAYER_ENTERING_WORLD()
@@ -289,7 +294,7 @@ function handlers.PLAYER_REGEN_ENABLED()
     App:Scan(true); D.Refresh(); refreshControls()
 end
 handlers.CVAR_UPDATE = handlers.PLAYER_REGEN_ENABLED
-function handlers.PLAYER_LOGOUT() H.Prune(App.history, A.Epoch()) end
+function handlers.PLAYER_LOGOUT() H.Prune(App.history, A.Epoch(), A.Scope(), A.PlayerGUID()) end
 
 driver:SetScript("OnEvent", function(_, event, ...)
     local first = ...
@@ -306,8 +311,11 @@ end)
 local elapsed = 0
 driver:SetScript("OnUpdate", function(_, dt)
     if not App.db then return end
-    elapsed = elapsed + dt
-    if elapsed < .25 then return end
+    elapsed, sinceScan = elapsed + dt, sinceScan + dt
+    if elapsed < .25 then
+        if App.scanPending and sinceScan >= EVENT_SCAN_GAP then App:Scan() end
+        return
+    end
     elapsed = 0
     App:Scan(); D.UpdateBanners()
 end)

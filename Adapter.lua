@@ -33,17 +33,26 @@ local function store()
     if db and type(db.realms)~="table" then db.realms={} end
     return db
 end
+-- When this character's realm memory was last needed; history pruning drops memories unused for 180 days.
+function A.MarkRealmUsed(db,guid)
+    local now=A.Epoch()
+    if now>0 then
+        if type(db.realmSeen)~="table" then db.realmSeen={} end
+        db.realmSeen[guid]=now
+    end
+end
+function A.PlayerGUID() return NS.Logic.Clean(A.Call(UnitGUID,"player"),80) end
 function A.Realm()
     if A.realm then return A.realm end
     local api=NS.Logic.Clean(A.Call(GetRealmName),64)
     local guid=NS.Logic.Clean(A.Call(UnitGUID,"player"),80)
     local db=store()
     if api then
-        if db and guid then db.realms[guid]=api end
+        if db and guid then db.realms[guid]=api; A.MarkRealmUsed(db,guid) end
         A.realm=api; return api
     end
     local saved=db and guid and NS.Logic.Clean(db.realms[guid],64)
-    if saved then A.realm=saved; return saved end
+    if saved then A.MarkRealmUsed(db,guid); A.realm=saved; return saved end
     local name=A.FullName("player")
     if not name then return "" end
     local found,count
