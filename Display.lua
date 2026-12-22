@@ -311,7 +311,8 @@ end
 local function createList()
     local list = frame("Frame", "ZenialWatchNearby")
     D.list = list
-    T.Panel(list, "surface"); list:SetFrameStrata("MEDIUM")
+    -- Below the windows of the game (merchant, bags, character): they cover the list and take the clicks there.
+    T.Panel(list, "surface"); list:SetFrameStrata("LOW")
     list:SetClampedToScreen(true); list:SetMovable(true); list:EnableMouse(true); list:RegisterForDrag("LeftButton")
     list:SetScript("OnDragStart", D.BeginDrag)
     list:SetScript("OnDragStop", endDrag)
@@ -407,7 +408,8 @@ function D.CreateClicks()
         D.clickRoot = CreateFrame("Frame", "ZenialWatchClicks", UIParent, "SecureHandlerStateTemplate")
         -- Bindings stay valid in combat: they target by name and the list keeps
         -- every bound row on its player until combat ends (see D.Slots).
-        D.clickRoot:SetFrameStrata("HIGH")
+        -- Same layer as the list and only just above its rows, so a window in front of the list also covers these.
+        D.clickRoot:SetFrameStrata("LOW"); D.clickRoot:SetFrameLevel(D.list:GetFrameLevel() + 20)
         D.clicks = {}
         for i = 1, MAX_ROWS do
             local b = CreateFrame("Button", nil, D.clickRoot, "SecureActionButtonTemplate")
