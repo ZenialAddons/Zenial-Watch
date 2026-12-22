@@ -2,7 +2,7 @@ local _, NS = ...
 local L = {}; NS.Logic = L
 local defaults = {
     schema=1, enabled=true, world=true, battleground=false, arena=false,
-    targetEnabled=true, stealthEnabled=true, rogue=true, druid=true,
+    targetEnabled=true, stealthEnabled=true, rogue=true, druid=true, nightelf=true, stealthGuess=true,
     targetCombat=false, stealthCombat=true, targetGraphics=true, stealthGraphics=true,
     targetSound=true, stealthSound=true, targetChat=false, stealthChat=false, groupNotify="off",
     repeatSeconds=10, duration=4, soundPause=1, targetChannel="Master", stealthChannel="Master",
@@ -83,9 +83,35 @@ function L.Target(state, observed, combat, db, now)
 end
 L.Spells={ [1784]="stealth",[1785]="stealth",[1786]="stealth",[1787]="stealth",
     [1856]="vanish",[1857]="vanish",[26889]="vanish",
-    [5215]="prowl",[6783]="prowl",[9913]="prowl" }
+    [5215]="prowl",[6783]="prowl",[9913]="prowl",[20580]="shadowmeld" }
+-- Buffs that hide a player (build 1.60.1.71542, aura type 16). Vanish casts 1856/1857 leave the buffs 11327/11329.
+L.StealthAuras={ [1784]=true,[1785]=true,[1786]=true,[1787]=true,[11327]=true,[11329]=true,
+    [5215]=true,[6783]=true,[9913]=true,[20580]=true }
 function L.SpellAllowed(spell, db)
-    return spell=="prowl" and db.druid or ((spell=="stealth" or spell=="vanish") and db.rogue) or false
+    return spell=="prowl" and db.druid or ((spell=="stealth" or spell=="vanish") and db.rogue)
+        or (spell=="shadowmeld" and db.nightelf) or false
+end
+-- Who can hide at all, and whether the settings want alerts for him.
+function L.CanHide(enemy) return enemy.class=="ROGUE" or enemy.class=="DRUID" or enemy.race=="NightElf" end
+function L.HideAllowed(enemy, db)
+    return enemy.class=="ROGUE" and db.rogue or enemy.class=="DRUID" and db.druid
+        or enemy.race=="NightElf" and db.nightelf or false
+end
+-- The game keeps the casts of other players secret, so most stealths can only be concluded: an enemy who can
+-- hide loses his nameplate and every other token at once although he was alive and close.
+-- `t` is what the last sightings showed, `c` the circumstances of the loss.
+L.HideRange={close=2,near=1,far=0}
+function L.HideGuess(t, c)
+    if t.dead or not t.seenAt or t.plateAt~=t.seenAt then return false end
+    -- My own target survives turning the camera and leaving nameplate range; losing it with the nameplate says enough.
+    if t.mineAt==t.seenAt then return true end
+    -- The nameplate also goes when he leaves the picture: camera turned, plate at the edge, several plates at once, riding past.
+    if c.turned or c.fast or t.edge or c.plates>2 then return false end
+    if t.range==L.HideRange.far then return false end
+    if t.range==L.HideRange.close then return true end
+    if t.onMeAt and t.seenAt-t.onMeAt<=1.5 then return true end
+    -- A cast of unknown kind right before the loss, within 28 yards.
+    return t.range==L.HideRange.near and t.castAt~=nil and math.abs(c.lostAt-t.castAt)<=.6
 end
 -- No unit token shows a player who stands behind the camera, so losing the token says little about
 -- where he is. For this long he counts as out of sight, after that as a past observation.
@@ -101,7 +127,7 @@ function L.Rows(enemies, now, hold)
     local function rank(v)
         if not L.Present(v,now) then return 4 end
         if v.visible and v.target==true then return 1 end
-        if v.visible and v.stealthAt and now-v.stealthAt<=10 then return 2 end
+        if v.stealthAt and now-v.stealthAt<=10 then return 2 end
         return 3
     end
     -- The scan stores the private-history mark on the record; nemesis, then rival, then everyone else.

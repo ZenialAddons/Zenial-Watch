@@ -93,6 +93,60 @@ function A.Target(unit)
     if type(v)=="boolean" then return v end
     return nil
 end
+function A.Race(unit) local _,race=A.Call(UnitRace,unit); return NS.Logic.Clean(race,20) end
+function A.Dead(unit) return A.Call(UnitIsDeadOrGhost,unit)==true end
+-- 2: within about 11 yards, 1: within about 28, 0: further away, nil: the client does not say.
+function A.Range(unit)
+    local close=A.Call(CheckInteractDistance,unit,2)
+    if close==true then return 2 end
+    local near=A.Call(CheckInteractDistance,unit,4)
+    if near==true then return 1 end
+    if near==false then return 0 end
+    return nil
+end
+-- True while the nameplate stands at the left or right border of the picture, where turning away hides it.
+function A.PlateAtEdge(unit)
+    local get=type(C_NamePlate)=="table" and C_NamePlate.GetNamePlateForUnit
+    local plate=A.Call(get,unit)
+    if type(plate)~="table" or type(WorldFrame)~="table" then return false end
+    local ok,share=pcall(function()
+        local x,width=plate:GetCenter(),WorldFrame:GetWidth()
+        local scale,world=plate:GetEffectiveScale(),WorldFrame:GetEffectiveScale()
+        if not (A.Public(x) and A.Public(width) and A.Public(scale) and A.Public(world)) then return nil end
+        return x*scale/(width*world)
+    end)
+    if not ok or not NS.Logic.Finite(share) then return false end
+    return share>=0 and share<=.06 or share>=.94 and share<=1
+end
+function A.Facing() local v=A.Call(GetPlayerFacing); return NS.Logic.Finite(v) and v or nil end
+-- Holding the left button orbits the camera without turning the character.
+function A.Orbiting() return A.Call(IsMouseButtonDown,"LeftButton")==true end
+-- Faster than running; an unknown speed falls back to being mounted.
+function A.Fast()
+    local speed=A.Call(GetUnitSpeed,"player")
+    if NS.Logic.Finite(speed) then return speed>7.5 end
+    return A.Call(IsMounted)==true
+end
+-- The spell ID of a stealth buff on a visible unit, false without one, nil when the client keeps buffs secret.
+function A.StealthAura(unit)
+    local get=type(C_UnitAuras)=="table" and C_UnitAuras.GetAuraDataByIndex
+    if not get then return nil end
+    if type(C_Secrets)=="table" and A.Call(C_Secrets.ShouldAurasBeSecret)==true then return nil end
+    for i=1,40 do
+        local ok,aura=pcall(get,unit,i,"HELPFUL")
+        if not ok or not A.Public(aura) then return nil end
+        if type(aura)~="table" then return false end
+        local read,id=pcall(function() return aura.spellId end)
+        if not read or not A.Public(id) then return nil end
+        if NS.Logic.StealthAuras[id] then return id end
+    end
+    return false
+end
+-- How the client treats casts of a spell by other players: "never", "always" or "contextual" secret; nil if unknown.
+function A.CastSecrecy(spellID)
+    local value=type(C_Secrets)=="table" and A.Call(C_Secrets.GetSpellCastSecrecy,spellID)
+    return value==0 and "never" or value==1 and "always" or value==2 and "contextual" or nil
+end
 function A.Context(db)
     local _,_,_,interface=A.Call(GetBuildInfo)
     if interface~=16001 then return false,NS.Text("Nur für WoW Forever.","WoW Forever only.") end

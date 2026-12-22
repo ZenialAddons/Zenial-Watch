@@ -42,6 +42,28 @@ local function version()
     return ok and type(value) == "string" and value ~= "" and value or "?"
 end
 
+U.Version = version
+
+-- How the stealth detection does: what the game lets through, and which of the three ways found something.
+local function stealthLines(diag)
+    if not diag then return "" end
+    local names = {never = tr("lesbar", "readable"), always = tr("geheim", "secret"),
+        contextual = tr("bei Gegnern geheim", "secret for enemies"), unknown = tr("unbekannt", "unknown")}
+    local s = diag.secrecy
+    return table.concat({
+        tr("Zauber anderer Spieler: ", "Casts of other players: ") .. tr("Verstohlenheit ", "Stealth ") .. names[s[1784]]
+            .. tr(" · Verschwinden ", " · Vanish ") .. names[s[1856]] .. tr(" · Schleichen ", " · Prowl ") .. names[s[5215]]
+            .. tr(" · Schattenmimik ", " · Shadowmeld ") .. names[s[20580]],
+        tr("Zauber von Gegnern: ", "Enemy casts: ") .. diag.castsReadable .. tr(" lesbar · ", " readable · ") .. diag.castsHidden
+            .. tr(" geheim · ", " secret · ") .. diag.castsHiddenUnit .. tr(" ohne lesbaren Zaubernden", " without a readable caster"),
+        tr("Buffs von Tarnklassen: ", "Buffs of stealth classes: ") .. diag.aurasReadable .. tr(" lesbar · ", " readable · ")
+            .. diag.aurasHidden .. tr(" geheim", " secret"),
+        tr("Stealth erkannt: ", "Stealth detected: ") .. diag.spell .. tr(" am Zauber · ", " by cast · ") .. diag.seen
+            .. tr(" am Buff · ", " by buff · ") .. diag.hidden .. tr(" vermutet, davon ", " concluded, of these ") .. diag.back
+            .. tr(" gleich wieder sichtbar · ", " back at once · ") .. diag.dropped .. tr(" verworfen", " dropped"),
+    }, "\n")
+end
+
 function U.DiagnosticText()
     local app = NS.App
     return table.concat({
@@ -49,6 +71,7 @@ function U.DiagnosticText()
         tr("Namensplaketten: ", "Nameplates: ") .. (A.Nameplates() and tr("An", "On") or tr("Aus", "Off")),
         tr("Target-Ereignisse: ", "Target events: ") .. app.counts.target,
         tr("Stealth-Ereignisse: ", "Stealth events: ") .. app.counts.stealth,
+        stealthLines(app.diag),
         tr("Geschützte Antworten ausgelassen: ", "Protected responses skipped: ") .. A.restricted,
         tr("Gruppe: ", "Group: ") .. NS.Share.sent .. tr(" gesendet · ", " sent · ") .. NS.Share.refused
             .. tr(" vom Client abgewiesen · ", " refused by the client · ") .. NS.Share.received
@@ -177,6 +200,9 @@ function builders.alerts(page, view)
     toggle(form, "stealthCombat", "Stealth auch im Kampf melden", "Stealth alerts in combat")
     toggle(form, "rogue", "Schurke: Verstohlenheit und Verschwinden", "Rogue: Stealth and Vanish")
     toggle(form, "druid", "Druide: Schleichen", "Druid: Prowl")
+    toggle(form, "nightelf", "Nachtelf: Schattenmimik", "Night elf: Shadowmeld")
+    toggle(form, "stealthGuess", "Auch warnen, wenn ein naher Gegner plötzlich verschwindet", "Also warn when a close enemy suddenly disappears",
+        {desc = t("Vermutung, kann falsch sein.", "A guess, can be wrong.")})
     form:Card()
     slider(form, "repeatSeconds", "Target-Wiederholungsabstand (s)", "Target repeat gap (s)")
     toggle(form, "targetGraphics", "Target-Banner anzeigen", "Show target banners")
@@ -432,11 +458,11 @@ function builders.diagnostics(page, view)
     local form = newForm(page, view)
     local edit
     form:Card(t("Kopierbare Diagnose", "Copyable diagnostics"), t("Text markieren und mit Strg+C kopieren.", "Select the text and copy with Ctrl+C."))
-    form:Custom({height = 238,
+    form:Custom({height = 318,
         build = function(frame, width)
             edit = CreateFrame("EditBox", nil, frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
             edit:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -4)
-            edit:SetSize(width, 230); edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetFontObject("GameFontHighlightSmall")
+            edit:SetSize(width, 310); edit:SetMultiLine(true); edit:SetAutoFocus(false); edit:SetFontObject("GameFontHighlightSmall")
             edit:SetMaxLetters(10000); edit:SetTextInsets(10, 10, 10, 10)
             T.StyleEditBox(edit)
             edit:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)

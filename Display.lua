@@ -545,6 +545,10 @@ end
 
 local function rowStatus(e, now)
     if not e.visible then
+        -- Hidden from view and never seen again since: that is what the row is about.
+        if e.stealthAt and e.stealthAt >= e.lastSeen and L.Present(e, now) and NS.Labels[e.spell] then
+            return NS.Labels[e.spell] .. " · " .. math.floor(now - e.stealthAt) .. " s"
+        end
         local label = not L.Present(e, now) and NS.Labels.lastSeen
             or e.sharedAt == e.lastSeen and NS.Labels.shared or NS.Labels.outOfSight
         return label .. " · " .. math.floor(now - e.lastSeen) .. " s"
