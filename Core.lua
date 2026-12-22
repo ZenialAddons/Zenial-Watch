@@ -68,6 +68,7 @@ function App:Event(kind, enemy, spell, alert, spellID)
         H.Record(self.history, A.Scope(), e, A.Epoch())
         self.historyVersion = self.historyVersion + 1
     end
+    if enemy.ignored then return end
     if alert then self:Alert(e) end
     if kind == "target" then
         -- The catalog knows only nemesis and rival here; a revenge mark is none.
@@ -79,10 +80,14 @@ function App:Event(kind, enemy, spell, alert, spellID)
     end
 end
 
+-- On a flight path nobody can reach the player: alerts wait or are dropped, the list goes on.
+function App:Muted() return self.db.flightMute and A.OnTaxi() end
+
 function App:Alert(e)
     local db = self.db
-    -- The rival alert has no graphics switch of its own: its three kinds are the switches.
-    if e.kind == "rival" or db[e.kind .. "Graphics"] then D.Show(e, db) end
+    if self:Muted() then return end
+    -- Rival and guild alerts have no graphics switch of their own: their kinds are the switches.
+    if e.kind == "rival" or e.kind == "guild" or db[e.kind .. "Graphics"] then D.Show(e, db) end
     NS.Sounds.Play(db, e.kind, A.Clock(), false)
     if db[e.kind .. "Chat"] and DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage("|cffffcc44ZENIAL Watch|r · " .. NS.EventText(e))
@@ -236,7 +241,7 @@ function App:Scan(quiet)
         if changed and not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
         return
     end
-    local now, combat = A.Clock(), A.Combat()
+    local now, combat, muted = A.Clock(), A.Combat(), self:Muted()
     self:Watch(now)
     if self.sweepAlways or not self.sweptAt or now - self.sweptAt >= SWEEP_SECONDS then self:Sweep(now) end
     local visited, samples = {}, {}
@@ -259,7 +264,11 @@ function App:Scan(quiet)
         for k, v in pairs(sample.info) do e[k] = v end
         local fresh = not e.ownSeen or now - e.ownSeen > L.NearSeconds
         e.visible = true; e.lastSeen = now; e.ownSeen = now; e.lostAt = nil
-        if fresh then e.rivalFresh = true end
+        if fresh then e.rivalFresh, e.arrived = true, true end
+        if not e.guild and (not e.guildAskedAt or now - e.guildAskedAt >= 1) then
+            e.guildAskedAt = now; e.guild = A.Guild(e.unit)
+        end
+        NS.Players.Apply(e)
         NS.Rivalry.RefreshOne(e)
         -- Unseen for longer than NearSeconds, the enemy counts as new again: his targeting warns once more.
         -- Short token gaps stay protected, and the stamp survives list expiry in targetStates.
@@ -267,10 +276,10 @@ function App:Scan(quiet)
         e.targetSeen = now
         self:Track(e, sample, now)
         local record, alert = L.Target(e, sample.target, combat, self.db, now)
-        S.Notify(e, fresh, record, sample.target == true, now)
+        if not e.ignored and not muted then S.Notify(e, fresh, record, sample.target == true, now) end
         self.targetStates[key] = {confirmed = e.confirmed, pending = e.pending, lastAlert = e.lastAlert, targetSeen = e.targetSeen}
         if record then self:Event("target", e, nil, alert)
-        elseif alert then
+        elseif alert and not e.ignored then
             self:Alert({kind = "target", name = e.name, class = e.class,
                 mark = NS.Rivalry.Mark(e), balance = NS.Rivalry.Balance(e)})
         end
@@ -288,6 +297,7 @@ function App:Scan(quiet)
     end
     NS.Rivalry.Refresh(self.enemies)
     NS.Rivalry.Alerts(self, now, combat)
+    NS.Players.Alerts(self, now, combat)
     S.Tick(now)
     if not quiet then D.RefreshList(); NS.SettingsUI.RefreshData() end
 end
@@ -335,6 +345,7 @@ function App:Cast(unit, castGUID, spellID)
     local e = self.enemies[info.key] or L.Copy(info)
     self.enemies[info.key] = e
     if e.borrowed then e.class, e.level, e.borrowed = info.class, info.level, nil end
+    NS.Players.Apply(e)
     NS.Rivalry.RefreshOne(e)
     local concluded = e.guessedAt and now - e.guessedAt <= GONE_SECONDS
     e.lastSeen = e.lastSeen or now; e.stealthAt = now; e.spell = spell

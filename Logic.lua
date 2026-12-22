@@ -12,7 +12,9 @@ local defaults = {
     targetColor={1,.61,.27}, stealthColor={.73,.50,1},
     listMode="auto", listRows=8, listWidth=340, listScale=1, listHold=60,
     listAnchor="TOPRIGHT", listX=-20, listY=-220, locked=true, listLocked=false, historyEnabled=true, rivalList=true,
-    rivalNemesis=true, rivalRival=true, rivalRevenge=true, rivalSound=true, rivalSoundID="rival", rivalChannel="Master",
+    rivalNemesis=true, rivalRival=true, rivalRevenge=true, rivalBounty=true, rivalSound=true, rivalSoundID="rival", rivalChannel="Master",
+    guildAlert=true, guildSound=true, guildSoundID="guild", guildChannel="Master", listGuild=true,
+    arrivalSound=false, arrivalSoundID="arrival", arrivalChannel="Master", flightMute=true,
 }
 L.Defaults = defaults
 L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
@@ -23,6 +25,7 @@ L.Bounds = {repeatSeconds={0,60},duration={1,15},soundPause={0,10},
 local choices={font={standard=true,comic=true,epic=true,heavy=true},listMode={auto=true,always=true,manual=true},
     targetChannel={Master=true,SFX=true,Dialog=true},stealthChannel={Master=true,SFX=true,Dialog=true},
     rivalChannel={Master=true,SFX=true,Dialog=true},
+    guildChannel={Master=true,SFX=true,Dialog=true},arrivalChannel={Master=true,SFX=true,Dialog=true},
     groupNotify={off=true,seen=true,target=true},
     -- CENTER is the saved form before 0.2.0; the display converts it to TOPLEFT.
     listAnchor={CENTER=true,TOPRIGHT=true,TOPLEFT=true}}
@@ -122,7 +125,7 @@ end
 function L.Rows(enemies, now, hold)
     local out={}
     for _,v in pairs(enemies) do
-        if v.visible or now-v.lastSeen<=hold then out[#out+1]=v end
+        if not v.ignored and (v.visible or now-v.lastSeen<=hold) then out[#out+1]=v end
     end
     local function rank(v)
         if not L.Present(v,now) then return 4 end
@@ -130,8 +133,9 @@ function L.Rows(enemies, now, hold)
         if v.stealthAt and now-v.stealthAt<=10 then return 2 end
         return 3
     end
-    -- The scan stores the private-history mark on the record; nemesis, then rival, then everyone else.
-    local function markOrder(v) return v.mark=="nemesis" and 1 or v.mark=="rival" and 2 or 3 end
+    -- The scan stores the mark on the record; nemesis, bounty, rival, then everyone else.
+    local order={nemesis=1,bounty=2,rival=3}
+    local function markOrder(v) return order[v.mark or ""] or 4 end
     table.sort(out,function(a,b)
         local x,y=rank(a),rank(b); if x~=y then return x<y end
         local m,o=markOrder(a),markOrder(b); if m~=o then return m<o end
@@ -144,8 +148,8 @@ function L.Banners(entries, event, now, duration)
     local out={}
     for _,v in ipairs(entries) do if v.expires>now then out[#out+1]=v end end
     event=L.Copy(event); event.expires=now+duration; event.priority=event.kind=="stealth" and 3 or event.kind=="target" and 2 or 1
-    -- A known nemesis or rival stands above same-kind banners of unknown enemies.
-    if event.kind~="rival" and (event.mark=="nemesis" or event.mark=="rival") then event.priority=event.priority+.5 end
+    -- A nemesis, bounty or rival stands above same-kind banners of unknown enemies.
+    if event.kind~="rival" and (event.mark=="nemesis" or event.mark=="bounty" or event.mark=="rival") then event.priority=event.priority+.5 end
     out[#out+1]=event
     table.sort(out,function(a,b) if a.priority~=b.priority then return a.priority>b.priority end return a.expires>b.expires end)
     -- Bound summaries as well as visible rows during an extreme event burst.

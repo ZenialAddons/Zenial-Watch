@@ -203,6 +203,7 @@ function builders.alerts(page, view)
     toggle(form, "nightelf", "Nachtelf: Schattenmimik", "Night elf: Shadowmeld")
     toggle(form, "stealthGuess", "Auch warnen, wenn ein naher Gegner plötzlich verschwindet", "Also warn when a close enemy suddenly disappears",
         {desc = t("Vermutung, kann falsch sein.", "A guess, can be wrong.")})
+    toggle(form, "flightMute", "Auf Flugrouten nicht warnen", "No alerts on flight paths")
     form:Card()
     slider(form, "repeatSeconds", "Target-Wiederholungsabstand (s)", "Target repeat gap (s)")
     toggle(form, "targetGraphics", "Target-Banner anzeigen", "Show target banners")
@@ -246,6 +247,7 @@ function builders.nearby(page, view)
     local form = newForm(page, view)
     form:Card()
     select(form, "listMode", "Sichtbarkeit", "Visibility", U.ListModes)
+    toggle(form, "listGuild", "Gilde anzeigen", "Show guild")
     toggle(form, "listLocked", "Liste sperren (Position und Größe)", "Lock list (position and size)")
     slider(form, "listRows", "Maximale Zeilen", "Maximum rows")
     slider(form, "listWidth", "Listenbreite", "List width")
@@ -271,12 +273,17 @@ function builders.rivals(page, view)
         if R.Available() then return true end
         return false, missing
     end
+    local function bountyAvailable()
+        if R.BountyAvailable() then return true end
+        return false, t("Kopfgeld braucht eine neuere Version von ZENIAL Community.", "Bounties need a newer version of ZENIAL Community.")
+    end
     form:Card()
     form:Note({text = t("Nutzt deinen Rivalen-Verlauf aus ZENIAL Community. Davon wird nichts an die Gruppe gesendet.",
         "Uses your rival history from ZENIAL Community. None of it is sent to your group.")})
     form:Note({tone = "warning", text = function() return R.Available() and "" or missing end})
     toggle(form, "rivalList", "Bekannte Gegner in der Liste kennzeichnen", "Mark known enemies in the list", {enabled = available})
     toggle(form, "rivalNemesis", "Warnung bei Erzfeind", "Alert for your nemesis", {enabled = available})
+    toggle(form, "rivalBounty", "Warnung bei Kopfgeld", "Alert for a bounty", {enabled = bountyAvailable})
     toggle(form, "rivalRival", "Warnung bei Rivalen", "Alert for rivals", {enabled = available})
     toggle(form, "rivalRevenge", "Warnung bei offener Revanche", "Alert when revenge is open", {enabled = available})
     form:Note({text = t("Je Spieler höchstens eine Warnung in 5 Minuten. Im Kampf wird nicht gewarnt.",
@@ -286,9 +293,22 @@ function builders.rivals(page, view)
         {parent = "rivalSound", enabled = available, button = listen(view, "rival", true)})
     form:Buttons({
         {text = t("Erzfeind testen", "Test nemesis"), enabled = available, onClick = function() NS.Display.Preview(NS.App.db, "rival", "nemesis") end},
+        {text = t("Kopfgeld testen", "Test bounty"), enabled = bountyAvailable, onClick = function() NS.Display.Preview(NS.App.db, "rival", "bounty") end},
         {text = t("Rivale testen", "Test rival"), enabled = available, onClick = function() NS.Display.Preview(NS.App.db, "rival", "rival") end},
         {text = t("Revanche testen", "Test revenge"), enabled = available, onClick = function() NS.Display.Preview(NS.App.db, "rival", "revenge") end},
     })
+    form:Card(t("Kopfgeld", "Bounties"), t("Mindestens 3 Kills an mindestens 2 Community-Mitgliedern in 7 Tagen. Gezählt wird, was gemeldet wurde, während du online warst.",
+        "At least 3 kills on at least 2 community members in 7 days. Counted is what was reported while you were online."))
+    form:Note({text = function()
+        local lines, now = {}, A.Epoch()
+        for i, b in ipairs(R.Bounties(10)) do
+            local class = b.class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[b.class] or b.class)
+            local last = R.BountyLast(b, now)
+            lines[i] = b.name .. (class and " · " .. class or "") .. (b.level and " · " .. b.level or "") .. " · " .. R.BountyText(b)
+                .. (last and " · " .. last or "")
+        end
+        return #lines > 0 and table.concat(lines, "\n") or tr("Zurzeit steht auf niemanden ein Kopfgeld.", "There is no bounty on anyone right now.")
+    end})
     form:Card(t("Vorschau der Liste", "List preview"))
     local samples = {
         {name = tr("Testgegner Eins", "Test enemy one"), level = 60, class = "WARRIOR", mark = "nemesis", balance = "2 : 7",
@@ -309,11 +329,88 @@ function builders.rivals(page, view)
             for i, row in ipairs(page.samples) do NS.Display.SetSampleRow(row, samples[i], NS.App.db.rivalList == true) end
         end})
     -- Scans call this while the page is open, so a Community that loads later unlocks the controls.
-    local known = R.Available()
+    local function state()
+        return tostring(R.Available()) .. (R.BountyAvailable() and tostring(_G.ZenialCommunity.Bounty.revision) or "-")
+    end
+    local known = state()
     page.data = function()
-        local now = R.Available()
+        local now = state()
         if known ~= now then known = now; page.refresh() end
     end
+end
+
+-- Page "Players and guilds": what the right-click menu of the list collected, and adding by name.
+function builders.players(page, view)
+    local P = NS.Players
+    local form = newForm(page, view)
+    local state = {kind = "ignored", name = "", page = 1}
+    local ROWS, ROW_HEIGHT = 8, 40
+    local rows, list, empty = {}, {}, nil
+    form:Card()
+    form:Note({text = t("Rechtsklick auf einen Gegner in der Liste: ignorieren, Notiz schreiben oder seine Gilde beobachten. Ignorierte Gegner fehlen in der Liste und lösen keine Warnung aus.",
+        "Right-click an enemy in the list to ignore the player, write a note or watch the guild. Ignored enemies are not listed and cause no alerts.")})
+    toggle(form, "guildAlert", "Warnung bei beobachteter Gilde", "Alert for a watched guild",
+        {desc = t("Je Gilde höchstens eine Warnung in 5 Minuten, nicht im Kampf.", "At most one alert per guild in 5 minutes, not in combat.")})
+    form:Buttons({{text = t("Warnung testen", "Test alert"), onClick = function() NS.Display.Preview(NS.App.db, "guild") end}})
+    form:Card()
+    form:Select({key = "playersKind", label = t("Anzeigen", "Show"), default = "ignored", silent = true, onChange = function() page.refresh() end,
+        options = {{"ignored", t("Ignorierte Gegner", "Ignored enemies")}, {"note", t("Gegner mit Notiz", "Enemies with a note")},
+            {"guild", t("Beobachtete Gilden", "Watched guilds")}},
+        get = function() return state.kind end, set = function(value) state.kind = value; state.page = 1 end})
+    form:Input({key = "playersName", label = t("Name", "Name"), maxLetters = 60, silent = true,
+        visible = function() return state.kind ~= "note" end,
+        get = function() return state.name end, set = function(value) state.name = value or "" end,
+        button = {text = t("Hinzufügen", "Add"), onClick = function()
+            form:ReleaseInput()
+            local name, guild = L.Clean(state.name, 60), state.kind == "guild"
+            if not name or not guild and not NS.Share.SafeName(name) then
+                view:SetStatus(guild and tr("Gildennamen eintragen.", "Enter a guild name.")
+                    or tr("Vollen Namen eintragen: Vorname und Nachname.", "Enter the full name: first name and surname."), "warning")
+                return
+            end
+            state.name = ""; view:SetStatus("")
+            if guild then P.SetGuild(name, true) else P.SetIgnored(name, true) end
+        end}})
+    form:Custom({height = function() return math.max(1, math.min(ROWS, #list - (state.page - 1) * ROWS)) * ROW_HEIGHT end,
+        build = function(frame)
+            for i = 1, ROWS do
+                local row = CreateFrame("Frame", nil, frame)
+                row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+                row:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -(i - 1) * ROW_HEIGHT)
+                row:SetHeight(ROW_HEIGHT)
+                row.remove = T.Button(row, tr("Entfernen", "Remove"), 120, 26, function() P.Remove(row.entry) end, "secondary")
+                row.remove:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -4)
+                row.top = K.Text(row, "", "body", "text")
+                row.top:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -3); row.top:SetPoint("TOPRIGHT", row, "TOPRIGHT", -128, -3)
+                row.top:SetHeight(18); row.top:SetWordWrap(false)
+                row.meta = K.Text(row, "", "caption", "muted")
+                row.meta:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -21); row.meta:SetPoint("TOPRIGHT", row, "TOPRIGHT", -128, -21)
+                row.meta:SetHeight(14); row.meta:SetWordWrap(false)
+                rows[i] = row
+            end
+            empty = K.Text(frame, "", "body", "dim")
+            empty:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -10)
+            page.players = rows
+        end,
+        refresh = function()
+            list = P.List(state.kind)
+            state.page = math.max(1, math.min(state.page, math.ceil(#list / ROWS)))
+            for i, row in ipairs(rows) do
+                local entry = list[(state.page - 1) * ROWS + i]
+                row.entry = entry; row:SetShown(entry ~= nil)
+                if entry then
+                    local class = entry.class and (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[entry.class] or entry.class)
+                    row.top:SetText(entry.name .. (class and " · " .. class or ""))
+                    row.meta:SetText(entry.note or "")
+                end
+            end
+            empty:SetText(#list == 0 and tr("Noch keine Einträge.", "No entries yet.") or "")
+        end})
+    local function more() return #list > ROWS end
+    form:Buttons({
+        {text = t("Zurück", "Previous"), visible = more, onClick = function() state.page = state.page - 1; page.refresh() end},
+        {text = t("Weiter", "Next"), visible = more, onClick = function() state.page = state.page + 1; page.refresh() end},
+    })
 end
 
 -- The custom sounds are listed on one page; every view rebuilds it when the list changes.
@@ -333,6 +430,8 @@ function builders.sounds(page, view)
     end
     soundCard("target", "Target-Sound", "Target sound")
     soundCard("stealth", "Stealth-Sound", "Stealth sound")
+    soundCard("guild", "Sound bei beobachteter Gilde", "Sound for a watched guild")
+    soundCard("arrival", "Sound bei jedem neuen Gegner", "Sound for every new enemy")
     form:Card()
     slider(form, "soundPause", "Gemeinsame Soundpause (s)", "Shared sound pause (s)")
     form:Note({text = t("Eigene Dateien: Interface\\ZenialSounds\\ · WAV, OGG oder MP3. Nach neuen Dateien WoW neu starten.",
@@ -481,6 +580,7 @@ local pages = {
     {key = "display", icon = "layers", title = t("Darstellung", "Display"), subtitle = t("Aussehen und Platz der Banner", "Look and place of the banners")},
     {key = "nearby", icon = "members", title = t("Gegnerliste", "Nearby enemies"), subtitle = t("Die Liste der erkannten Gegner", "The list of detected enemies")},
     {key = "rivals", icon = "pvp", title = t("Rivalen", "Rivals"), subtitle = t("Bekannte Gegner aus ZENIAL Community", "Known enemies from ZENIAL Community")},
+    {key = "players", icon = "characters", title = t("Spieler und Gilden", "Players and guilds"), subtitle = t("Ignoriert, mit Notiz oder beobachtet", "Ignored, with a note or watched")},
     {key = "sounds", icon = "note", title = t("Sounds", "Sounds"), subtitle = t("Klänge, Kanäle und eigene Dateien", "Sounds, channels and custom files")},
     {key = "history", icon = "history", title = t("Verlauf", "History"), subtitle = t("Aufgezeichnete Ereignisse", "Recorded events")},
     {key = "diagnostics", icon = "info", title = t("Diagnose", "Diagnostics"), subtitle = t("Zum Kopieren bei Problemen", "To copy when something goes wrong")},

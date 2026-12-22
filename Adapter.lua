@@ -94,6 +94,14 @@ function A.Target(unit)
     return nil
 end
 function A.Race(unit) local _,race=A.Call(UnitRace,unit); return NS.Logic.Clean(race,20) end
+-- nil without a guild, and for a moment until the client knows it.
+function A.Guild(unit) return NS.Logic.Clean(A.Call(GetGuildInfo,unit),64) end
+function A.OnTaxi() return A.Call(UnitOnTaxi,"player")==true end
+-- The client's own name of a map, so a place reads the same whatever language it was reported in.
+function A.MapName(mapID)
+    local info=type(C_Map)=="table" and mapID and A.Call(C_Map.GetMapInfo,mapID)
+    return type(info)=="table" and NS.Logic.Clean(info.name,64) or nil
+end
 function A.Dead(unit) return A.Call(UnitIsDeadOrGhost,unit)==true end
 -- 2: within about 11 yards, 1: within about 28, 0: further away, nil: the client does not say.
 function A.Range(unit)

@@ -3,7 +3,7 @@
 ## Notes: Enemy targeting and observed stealth alerts, nearby players and local history for WoW Forever
 ## Notes-deDE: Gegner-Target- und beobachtete Stealth-Warnungen, Gegnerliste und lokaler Verlauf für WoW Forever
 ## Author: ZENIAL
-## Version: 0.9.0-alpha.1
+## Version: 0.9.0-alpha.2
 ## SavedVariables: ZenialWatchDB, ZenialWatchHistoryDB, ZenialMinimapDB
 ## IconTexture: Interface\AddOns\ZenialWatch\Media\Icon.tga
 ## X-License: All Rights Reserved
@@ -11,6 +11,7 @@
 Locale.lua
 Logic.lua
 Adapter.lua
+Players.lua
 Rivalry.lua
 History.lua
 Sounds.lua
@@ -22,6 +23,7 @@ Form.lua
 Window.lua
 Widgets.lua
 Display.lua
+PlayerMenu.lua
 SettingsUI.lua
 ConfigWizard.lua
 Setup.lua

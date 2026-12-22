@@ -169,6 +169,10 @@ local function rowTooltip(row)
     if class or e.level then
         GameTooltip:AddLine((class or "") .. (e.level and " · " .. tr("Level ", "Level ") .. e.level or ""))
     end
+    if e.guild then
+        local r, g, b = T.PaletteColor(e.guildWatched and "guildText" or "textSoft")
+        GameTooltip:AddLine("<" .. e.guild .. ">", r, g, b)
+    end
     if not e.visible then
         GameTooltip:AddLine(tr("Vergangene Beobachtung; kein aktueller Zielstatus.", "Past observation; no current targeting state."))
     elseif e.target == true then
@@ -179,10 +183,16 @@ local function rowTooltip(row)
     if e.stealthAt then
         GameTooltip:AddLine((NS.Labels[e.spell] or NS.Labels.stealth) .. " · " .. math.floor(A.Clock() - e.stealthAt) .. " s")
     end
+    if e.note then
+        local r, g, b = T.PaletteColor("goldText")
+        GameTooltip:AddLine(tr("Notiz: ", "Note: ") .. e.note, r, g, b, true)
+    end
     for _, line in ipairs(NS.Rivalry.TooltipLines(e, A.Epoch())) do
         local r, g, b = T.PaletteColor(line.kind == "rival" and "chipOnText" or "muted")
         GameTooltip:AddLine(line.text, r, g, b)
     end
+    local r, g, b = T.PaletteColor("muted")
+    GameTooltip:AddLine(tr("Rechtsklick: Menü", "Right-click: menu"), r, g, b)
     GameTooltip:Show()
 end
 
@@ -357,6 +367,7 @@ local function createList()
         row.icon = row:CreateTexture(nil, "ARTWORK"); row.icon:SetSize(24, 24); row.icon:SetPoint("LEFT", 6, 0)
         row.name = T.Text(row, "", "GameFontHighlight"); row.name:SetPoint("TOPLEFT", 36, -4)
         row.status = T.Text(row, "", "GameFontHighlightSmall", "muted"); row.status:SetPoint("TOPLEFT", 36, -22)
+        row.status:SetWordWrap(false)
         createMark(row)
         row:RegisterForClicks("RightButtonUp")
         row:SetScript("OnClick", function() if row.enemy then NS.Rivalry.RightClick(row.enemy) end end)
@@ -626,7 +637,8 @@ function D.RefreshList()
             local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class or ""]
             row.name:SetTextColor(c and c.r or .96, c and c.g or .9, c and c.b or .76)
             local status = rowStatus(e, now)
-            if row.unclickable then status = status .. tr(" · im Kampf nicht anklickbar", " · not clickable in combat") end
+            if row.unclickable then status = status .. tr(" · im Kampf nicht anklickbar", " · not clickable in combat")
+            elseif db.listGuild and e.guild then status = status .. " · <" .. e.guild .. ">" end
             setText(row.status, status)
             local present = L.Present(e, now)
             row:SetAlpha(row.unclickable and .35 or present and 1 or .5)
@@ -637,7 +649,7 @@ function D.RefreshList()
             end
             T.SetTexture(row.icon, T.ClassIcon(e.class))
             row.icon:SetAlpha(present and 1 or .5)
-            applyMark(row, NS.Rivalry.Mark(e), NS.Rivalry.Balance(e), D.rowWidth and D.rowWidth - 72)
+            applyMark(row, NS.Rivalry.Mark(e) or e.guildWatched and "guild" or nil, NS.Rivalry.Balance(e), D.rowWidth and D.rowWidth - 72)
         end
     end
 
@@ -683,8 +695,11 @@ function D.Show(event, db)
     D.UpdateBanners(db)
 end
 
--- Rival banners stack with the target banners and use their position.
-local function bannerKind(kind) return kind == "rival" and "target" or kind end
+-- Rival and guild banners stack with the target banners and use their position.
+local function bannerKind(kind) return (kind == "rival" or kind == "guild") and "target" or kind end
+-- Banners whose click targets the player.
+local CLICKABLE = {target = true, guild = true}
+local AFTER_COMBAT = tr(" · Klick zum Anvisieren nach dem Kampf", " · click to target after combat")
 
 local function bannerPosition(db, kind)
     kind = bannerKind(kind)
@@ -710,7 +725,7 @@ function D.UpdateBanners(override)
             local offset = counts[group]
             local height = math.max(70, db.fontSize * 2 + 44)
             counts[group] = offset + (height + 6) * db.bannerScale
-            local hint = e.kind == "target" and not e.preview and D.bannerRoot ~= nil and combat
+            local hint = CLICKABLE[e.kind] and not e.preview and D.bannerRoot ~= nil and combat
             -- Layout only when this frame shows something else than at the last tick.
             if f.entry ~= e or f.db ~= db or f.offset ~= offset or f.hint ~= hint then
                 f.entry, f.db, f.offset, f.hint = e, db, offset, hint
@@ -721,16 +736,19 @@ function D.UpdateBanners(override)
                 f.text:SetText((e.preview and NS.Labels.preview .. " · " or "") .. e.name)
                 f.text:SetHeight(db.fontSize * 2 + 8)
                 if e.kind == "rival" then T.Tint(f.text, "SetTextColor", NS.Rivalry.BannerColors[e.mark])
+                elseif e.kind == "guild" then T.Tint(f.text, "SetTextColor", "guildText")
                 else f.text:SetTextColor(unpack(db[e.kind .. "Color"])) end
                 f.text:SetFont(FONTS[db.font], db.fontSize, db.font == "heavy" and "THICKOUTLINE" or "OUTLINE")
                 f.meta:ClearAllPoints(); f.meta:SetPoint("TOPLEFT", 52, -(db.fontSize * 2 + 24))
                 local class = className(e.class)
                 local rival = NS.Rivalry
                 f.meta:SetText(e.kind == "rival" and rival.BannerMeta(e, A.Epoch())
+                    or e.kind == "guild" and NS.Players.GuildMeta(e) .. (hint and AFTER_COMBAT or "")
                     or (NS.Labels[e.spell or e.kind] or NS.Labels.stealth) .. (class and " · " .. class or "")
                     .. (e.mark and " · " .. rival.Name(e.mark) .. (e.balance and " " .. e.balance or "") or "")
-                    .. (hint and tr(" · Klick zum Anvisieren nach dem Kampf", " · click to target after combat") or ""))
+                    .. (hint and AFTER_COMBAT or ""))
                 f.icon:SetTexture(e.kind == "rival" and NS.Rivalry.Icons[e.mark]
+                    or e.kind == "guild" and "Interface\\Icons\\INV_Misc_TabardPVP_01"
                     or e.kind == "target" and "Interface\\Icons\\Ability_Hunter_SniperShot" or "Interface\\Icons\\Ability_Stealth")
             end
         else
@@ -754,7 +772,7 @@ function D.UpdateBanners(override)
     D.bannersIdle = #live == 0 and not combat
 end
 
--- Left-click on a target alert targets that player. Bound only out of combat and while
+-- Left-click on a target or guild alert targets that player. Bound only out of combat and while
 -- locked (unlocked, the anchors are dragged instead); in combat the secure driver hides them.
 function D.BindBanners(live)
     D.CreateClicks()
@@ -762,7 +780,7 @@ function D.BindBanners(live)
     local scale = UIParent:GetEffectiveScale()
     for i, b in ipairs(D.bannerClicks) do
         local f, e = D.bannerFrames[i], live[i]
-        if NS.App.db.locked and e and e.kind == "target" and not e.preview and e.name and f:IsShown()
+        if NS.App.db.locked and e and CLICKABLE[e.kind] and not e.preview and e.name and f:IsShown()
             and L.Finite(f:GetLeft()) and L.Finite(f:GetTop()) then
             cover(b, f, f:GetEffectiveScale() / scale, targetMacro(e.name))
         else
@@ -790,10 +808,16 @@ end
 
 function D.Preview(db, kind, mark)
     local _, class = A.Call(UnitClass, "player")
-    if kind == "rival" then
+    if kind == "guild" then
+        D.Show({kind = "guild", class = L.Clean(class, 20), preview = true, name = A.FullName("player") or tr("Testgegner", "Test enemy"),
+            guild = tr("Testgilde", "Test guild")}, db or NS.App.db)
+        NS.Sounds.Play(db or NS.App.db, "guild", A.Clock(), true)
+        return
+    elseif kind == "rival" then
         D.Show({kind = "rival", mark = mark or "nemesis", class = L.Clean(class, 20), preview = true,
             name = A.FullName("player") or tr("Testgegner", "Test enemy"),
-            standing = {key = "preview", kills = 2, deaths = 7, assists = 0, last = A.Epoch() - 2 * 86400}}, db or NS.App.db)
+            standing = {key = "preview", kills = 2, deaths = 7, assists = 0, last = A.Epoch() - 2 * 86400},
+            bounty = {kills = 7, members = 5, last = A.Epoch() - 7200}}, db or NS.App.db)
         NS.Sounds.Play(db or NS.App.db, "rival", A.Clock(), true)
         return
     end

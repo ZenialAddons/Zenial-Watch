@@ -27,7 +27,8 @@ function S.Library()
 end
 function S.Catalog(db)
     local result={{"target",tr("Target · Doppelton","Target · double tone")},{"stealth",tr("Stealth · Dreiton","Stealth · triple tone")},
-        {"rival",tr("Rivale · Fight","Rival · Fight")}}
+        {"rival",tr("Rivale · Fight","Rival · Fight")},
+        {"guild",tr("Gilde · Signal","Guild · signal")},{"arrival",tr("Neuer Gegner · Ping","New enemy · ping")}}
     for _,e in ipairs(db.customSounds or {}) do result[#result+1]={e.id,e.name} end
     local lib=S.Library()
     if lib then
@@ -39,7 +40,7 @@ function S.Catalog(db)
     return result
 end
 function S.Path(db,id)
-    if id=="target" or id=="stealth" then return "Interface\\AddOns\\"..addonName.."\\Media\\"..id..".wav" end
+    if id=="target" or id=="stealth" or id=="guild" or id=="arrival" then return "Interface\\AddOns\\"..addonName.."\\Media\\"..id..".wav" end
     if id=="rival" then return "Interface\\AddOns\\"..addonName.."\\Media\\rival.mp3" end
     for _,e in ipairs(db.customSounds or {}) do if e.id==id then return "Interface\\ZenialSounds\\"..e.file end end
     if type(id)=="string" and id:sub(1,4)=="lsm:" then
@@ -48,7 +49,7 @@ function S.Path(db,id)
 end
 function S.Play(db,kind,now,preview)
     if not preview and not db[kind.."Sound"] then return false end
-    local priority=kind=="stealth" and 2 or kind=="target" and 1 or 0
+    local priority=kind=="stealth" and 2 or kind=="target" and 1 or kind=="arrival" and -1 or 0
     if not preview and S.last and now-S.last<db.soundPause and priority<=(S.priority or 0) then return false end
     local path=S.Path(db,db[kind.."SoundID"])
     if not path then S.error=tr("Der gewählte Sound ist nicht verfügbar.","The selected sound is unavailable."); return false end
@@ -73,5 +74,5 @@ function S.Add(db,name,file)
 end
 function S.Remove(db,id)
     for i,e in ipairs(db.customSounds) do if e.id==id then table.remove(db.customSounds,i); break end end
-    for _,kind in ipairs({"target","stealth","rival"}) do if db[kind.."SoundID"]==id then db[kind.."SoundID"]=kind end end
+    for _,kind in ipairs({"target","stealth","rival","guild","arrival"}) do if db[kind.."SoundID"]==id then db[kind.."SoundID"]=kind end end
 end
