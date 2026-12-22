@@ -297,8 +297,8 @@ function builders.rivals(page, view)
         {text = t("Rivale testen", "Test rival"), enabled = available, onClick = function() NS.Display.Preview(NS.App.db, "rival", "rival") end},
         {text = t("Revanche testen", "Test revenge"), enabled = available, onClick = function() NS.Display.Preview(NS.App.db, "rival", "revenge") end},
     })
-    form:Card(t("Kopfgeld", "Bounties"), t("Mindestens 3 Kills an mindestens 2 Community-Mitgliedern in 7 Tagen. Gezählt wird, was gemeldet wurde, während du online warst.",
-        "At least 3 kills on at least 2 community members in 7 days. Counted is what was reported while you were online."))
+    form:Card(t("Kopfgeld", "Bounties"), t("Mindestens 3 Kills an mindestens 2 Community-Mitgliedern in 30 Tagen. Gezählt wird, was gemeldet wurde, während du online warst.",
+        "At least 3 kills on at least 2 community members in 30 days. Counted is what was reported while you were online."))
     form:Note({text = function()
         local lines, now = {}, A.Epoch()
         for i, b in ipairs(R.Bounties(10)) do
